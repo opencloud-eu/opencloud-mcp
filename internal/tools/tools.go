@@ -43,21 +43,23 @@ type Options struct {
 	Cloud string
 }
 
-// toolsets are the groups of tools by what they work on, and what registers each.
+// toolsets are the groups of tools by what they work on, what registers each, and whether a view
+// shows the result of one of its tools.
 var toolsets = []struct {
 	name     string
 	register []func(*tools, *mcp.Server)
+	viewed   bool
 }{
-	{"spaces", []func(*tools, *mcp.Server){(*tools).spaceTools}},
-	{"files", []func(*tools, *mcp.Server){(*tools).fileTools}},
-	{"search", []func(*tools, *mcp.Server){(*tools).documentTools, (*tools).searchTools}},
-	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}},
-	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}},
-	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}},
-	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}},
-	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}},
-	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}},
-	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}},
+	{"spaces", []func(*tools, *mcp.Server){(*tools).spaceTools}, true},
+	{"files", []func(*tools, *mcp.Server){(*tools).fileTools}, true},
+	{"search", []func(*tools, *mcp.Server){(*tools).documentTools, (*tools).searchTools}, true},
+	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}, true},
+	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}, false},
+	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}, true},
+	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, false},
+	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, false},
+	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, false},
+	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, false},
 }
 
 // Toolsets are the names of the groups of tools.
@@ -72,7 +74,14 @@ var Toolsets = func() []string {
 
 // New is the MCP server: of one request over HTTP, or of the one session on stdio.
 func New(opts Options) *mcp.Server {
-	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, cloud: opts.Cloud}
+	on := func(set string) bool { return len(opts.Toolsets) == 0 || slices.Contains(opts.Toolsets, set) }
+	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, cloud: opts.Cloud,
+		searches: on("search")}
+	viewed := false
+	for _, set := range toolsets {
+		viewed = viewed || (set.viewed && on(set.name))
+	}
+
 	if t.interval <= 0 {
 		t.interval = 5 * time.Second
 	}
@@ -82,6 +91,7 @@ func New(opts Options) *mcp.Server {
 	}
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "opencloud-mcp", Title: "OpenCloud", Version: opts.Version}, &mcp.ServerOptions{
+		Instructions:       instructions(viewed, t.searches),
 		Logger:             t.log,
 		SubscribeHandler:   t.subscribe,
 		CompletionHandler:  t.complete,
@@ -103,6 +113,25 @@ func New(opts Options) *mcp.Server {
 	}
 
 	return s
+}
+
+// instructions say once for the whole server what the descriptions of the browser's tools say each:
+// a host may pass either, LibreChat leaves the instructions of a server behind OAuth out.
+func instructions(views, searches bool) string {
+	if !views {
+		return ""
+	}
+
+	out := "If your client shows MCP Apps, a tool whose description says so shows its result to the user in a " +
+		"view, so the user sees every item already: answer in a sentence or two on what stands out instead of " +
+		"listing the items again, and keep the result for what follows. Every call opens a view of its own, so " +
+		"answer a request with one such call where one does it."
+	if searches {
+		out += " For every file of a space, or of a folder and below, call search once with the space, the " +
+			"folder and type file instead of walking list_folder folder by folder."
+	}
+
+	return out
 }
 
 // add is mcp.AddTool, leaving out a tool that changes something when the server is read-only.
@@ -141,6 +170,8 @@ type tools struct {
 	log      *slog.Logger
 	readOnly bool
 	cloud    string
+	// searches is whether the search tool is there, which list_folder points to
+	searches bool
 }
 
 // middleware answers resources/list for the request's user, whose documents are not resources

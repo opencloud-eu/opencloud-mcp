@@ -13,12 +13,15 @@ import (
 )
 
 func (t *tools) trashTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:  "list_trash",
 		Title: "List the trash",
 		Description: "List what was deleted in a space, or in every space whose trash the user sees, newest first, each with its " +
-			"old path, when it was deleted and its key.",
+			"old path, when it was deleted and its key." + inView,
 		Annotations: readOnly("List the trash"),
+		Meta:        withView(browserView),
 	}, t.listTrash)
 
 	add(t, s, &mcp.Tool{

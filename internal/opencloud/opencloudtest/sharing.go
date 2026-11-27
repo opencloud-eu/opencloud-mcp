@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -528,6 +529,8 @@ func (c *Cloud) sharing(w http.ResponseWriter, r *http.Request, user string) boo
 			for _, g := range c.grants {
 				if g.item == item {
 					if it := c.sharedItem(g); it != nil {
+						// OpenCloud links what the user shares, but not what others share with the user
+						it[keyWebURL] = "https://cloud.example.com/f/" + url.PathEscape(g.item)
 						it["permissions"] = byItem[item]
 						value = append(value, it)
 					}

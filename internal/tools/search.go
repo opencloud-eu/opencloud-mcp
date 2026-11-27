@@ -31,6 +31,7 @@ var language = &mcp.Resource{
 
 func (t *tools) searchTools(s *mcp.Server) {
 	s.AddResource(language, readGuide)
+	t.addBrowser(s)
 
 	add(t, s, &mcp.Tool{
 		Name:  "search",
@@ -38,8 +39,9 @@ func (t *tools) searchTools(s *mcp.Server) {
 		Description: "Search with OpenCloud's own search, in one space or in all of them: by words in the name or, where " +
 			"the instance extracts it, the text; and by folder, tags, type, modification, size and favorites. " +
 			"kql takes a query of OpenCloud's query language, like " + `tag:("invoice") AND NOT mediatype:pdf` + "; " +
-			language.URI + " shows it by example. Gives each file's space and path, to read with read_file.",
+			language.URI + " shows it by example. Gives each file's space and path, to read with read_file." + inView,
 		Annotations: readOnly("Search"),
+		Meta:        withView(browserView),
 	}, t.search)
 }
 

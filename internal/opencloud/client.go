@@ -67,7 +67,11 @@ type Entry struct {
 	Path     string    `json:"path"`
 	Folder   bool      `json:"folder,omitempty"`
 	Size     int64     `json:"size,omitempty"`
+	MIMEType string    `json:"mimeType,omitempty"`
 	Modified time.Time `json:"modified,omitzero"`
+	Tags     []string  `json:"tags,omitempty"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 	// ETag moves with the file's content, and for a folder with anything inside it.
 	ETag string `json:"-"`
 }
@@ -130,6 +134,22 @@ func (c *Client) Who() string { return c.who }
 
 // Spaces are the spaces the user sees, by LibreGraph's GET /me/drives.
 func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
+	infos, err := c.SpaceInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	spaces := make([]Space, 0, len(infos))
+	for _, i := range infos {
+		spaces = append(spaces, i.Space)
+	}
+
+	return spaces, nil
+}
+
+// SpaceInfos are the spaces the user sees with their quota, readme, image and link, by LibreGraph's
+// GET /me/drives, which gives them all.
+func (c *Client) SpaceInfos(ctx context.Context) ([]SpaceInfo, error) {
 	drives, resp, err := c.graph.MeDrivesApi.ListMyDrives(ctx).Execute()
 	if resp != nil {
 		// the client has read the body already; closing it is only good form
@@ -145,17 +165,12 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 		return nil, fmt.Errorf("listing the spaces: %w", err)
 	}
 
-	spaces := make([]Space, 0, len(drives.GetValue()))
+	infos := make([]SpaceInfo, 0, len(drives.GetValue()))
 	for _, d := range drives.GetValue() {
-		root := d.GetRoot()
-		deleted := root.GetDeleted()
-		spaces = append(spaces, Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-		})
+		infos = append(infos, info(d, Space{}))
 	}
 
-	return spaces, nil
+	return infos, nil
 }
 
 // Space is the space ref names: its id, else its name in any case, among Spaces.

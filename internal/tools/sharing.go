@@ -13,6 +13,8 @@ import (
 )
 
 func (t *tools) sharingTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:  "list_share_roles",
 		Title: "List the sharing roles",
@@ -69,16 +71,18 @@ func (t *tools) sharingTools(s *mcp.Server) {
 		Name:  "list_shared_with_me",
 		Title: "List what is shared with me",
 		Description: "List the files and folders others share with the user, " +
-			"each with who shares it and whether it is accepted or hidden.",
+			"each with who shares it and whether it is accepted or hidden." + inView,
 		Annotations: readOnly("List what is shared with me"),
+		Meta:        withView(browserView),
 	}, t.listSharedWithMe)
 
 	add(t, s, &mcp.Tool{
 		Name:  "list_shared_by_me",
 		Title: "List what I share",
 		Description: "List the files and folders the user shares, each with whom and with its public links; or only the ones " +
-			"shared with people, or only the links.",
+			"shared with people, or only the links." + inView,
 		Annotations: readOnly("List what I share"),
+		Meta:        withView(browserView),
 	}, t.listSharedByMe)
 
 	add(t, s, &mcp.Tool{

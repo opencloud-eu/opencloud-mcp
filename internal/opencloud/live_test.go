@@ -178,6 +178,27 @@ func TestLiveAProjectSpaceIsListed(t *testing.T) {
 	}
 }
 
+// GET /me/drives gives each space with its quota and link, which list_spaces shows in its tiles.
+func TestLiveTheSpacesComeWithTheirQuotaAndLink(t *testing.T) {
+	c, _, _ := live(t)
+
+	infos, err := c.SpaceInfos(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	i := slices.IndexFunc(infos, func(s SpaceInfo) bool { return s.Type == "personal" })
+	if i < 0 || infos[i].Quota == nil || infos[i].Link == "" {
+		t.Fatalf("no personal space with quota and link among %+v", infos)
+	}
+
+	// the seed's Handbook has a readme and an image
+	if j := slices.IndexFunc(infos, func(s SpaceInfo) bool { return s.Name == "Handbook" }); j >= 0 &&
+		(infos[j].Readme != ".space/readme.md" || infos[j].Image != ".space/image.png") {
+		t.Errorf("Handbook %+v", infos[j])
+	}
+}
+
 // The filters of a search find over WebDAV what OpenCloud's parity report says they find.
 func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 	c, _, _ := live(t)
@@ -272,8 +293,8 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 
-	if it, err := c.item(t.Context(), personal, dir+"/budget.txt", ""); err != nil || it.GetId() != hits[0].ID {
-		t.Errorf("budget.txt's id %q %v, the search's %q", it.GetId(), err, hits[0].ID)
+	if it, err := c.item(t.Context(), personal, dir+"/budget.txt", ""); err != nil || it.GetId() != hits[0].ID || it.GetWebUrl() != hits[0].Link {
+		t.Errorf("budget.txt's id %q and link %q %v, the search's %q and %q", it.GetId(), it.GetWebUrl(), err, hits[0].ID, hits[0].Link)
 	}
 
 	for range 2 {
@@ -706,7 +727,8 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 	}
 
 	byMe, err := c.SharedByMe(t.Context())
-	if i := slices.IndexFunc(byMe, func(o Outgoing) bool { return o.Path == name }); err != nil || i < 0 || byMe[i].SpaceName != personal.Name || len(byMe[i].Grants) != 2 {
+	if i := slices.IndexFunc(byMe, func(o Outgoing) bool { return o.Path == name }); err != nil || i < 0 || byMe[i].SpaceName != personal.Name || len(byMe[i].Grants) != 2 ||
+		!strings.Contains(byMe[i].Link, "/f/") {
 		t.Errorf("shared by me %+v %v", byMe, err)
 	}
 
@@ -914,6 +936,13 @@ func TestLiveAFileIsTaggedAndUntagged(t *testing.T) {
 
 	if it, err := c.Item(t.Context(), personal, name); err != nil || len(it.Tags) != 3 {
 		t.Errorf("the item's tags %v %v", it.Tags, err)
+	}
+
+	// a folder's children come with their type, tags and link, which the folder view shows
+	entries, err := c.List(t.Context(), personal, "")
+	if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Path == name }); err != nil || i < 0 ||
+		entries[i].MIMEType != "text/markdown" || len(entries[i].Tags) != 3 || !strings.Contains(entries[i].Link, "/f/") {
+		t.Errorf("the file among the children %+v %v", entries, err)
 	}
 
 	if tags, err := c.Untag(t.Context(), personal, name, []string{"invoice", "never"}); err != nil || !slices.Equal(tags, []string{"2026", "paid"}) {

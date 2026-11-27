@@ -250,6 +250,15 @@ configs:
           type: streamable-http
           url: http://mcp.localhost/mcp
           requiresOAuth: true
+          # LibreChat fetches no instructions from a server behind OAuth, so this is the text of
+          # instructions in internal/tools/tools.go with search on; a test holds them equal
+          serverInstructions: >-
+            If your client shows MCP Apps, a tool whose description says so shows its result to the
+            user in a view, so the user sees every item already: answer in a sentence or two on what
+            stands out instead of listing the items again, and keep the result for what follows.
+            Every call opens a view of its own, so answer a request with one such call where one
+            does it. For every file of a space, or of a folder and below, call search once with the
+            space, the folder and type file instead of walking list_folder folder by folder.
       modelSpecs:
         addedEndpoints: [custom]
         list:

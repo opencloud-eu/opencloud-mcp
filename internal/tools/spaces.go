@@ -11,22 +11,22 @@ import (
 )
 
 func (t *tools) spaceTools(s *mcp.Server) {
-	v := t.view(spaceView)
-	s.AddResource(v, readView(v))
+	t.addBrowser(s)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_spaces",
 		Title:       "List the spaces",
-		Description: "List the OpenCloud spaces the user sees: the personal space, project spaces and shares, each with its name and id.",
+		Description: "List the OpenCloud spaces the user sees: the personal space, project spaces and shares, each with its name and id." + inView,
 		Annotations: readOnly("List the spaces"),
+		Meta:        withView(browserView),
 	}, t.listSpaces)
 
 	add(t, s, &mcp.Tool{
 		Name:        "get_space",
 		Title:       "Get a space",
-		Description: "Get a space with its description, quota and use, and the paths of its readme and image.",
+		Description: "Get a space with its description, quota and use, and the paths of its readme and image." + inView,
 		Annotations: readOnly("Get a space"),
-		Meta:        withView(spaceView),
+		Meta:        withView(browserView),
 	}, t.getSpace)
 
 	add(t, s, &mcp.Tool{
@@ -96,7 +96,7 @@ func (t *tools) spaceTools(s *mcp.Server) {
 
 type (
 	spaces struct {
-		Spaces []opencloud.Space `json:"spaces"`
+		Spaces []opencloud.SpaceInfo `json:"spaces"`
 	}
 
 	space struct {
@@ -144,7 +144,7 @@ func (t *tools) listSpaces(ctx context.Context, req *mcp.CallToolRequest, _ stru
 		return nil, spaces{}, err
 	}
 
-	all, err := c.Spaces(ctx)
+	all, err := c.SpaceInfos(ctx)
 	if err != nil {
 		return nil, spaces{}, err
 	}

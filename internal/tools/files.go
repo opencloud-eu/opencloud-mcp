@@ -16,11 +16,14 @@ import (
 )
 
 func (t *tools) fileTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_folder",
 		Title:       "List a folder",
-		Description: "List the files and folders in a folder of a space, with their sizes.",
+		Description: t.listFolderDescription(),
 		Annotations: readOnly("List a folder"),
+		Meta:        withView(browserView),
 	}, t.listFolder)
 
 	add(t, s, &mcp.Tool{
@@ -109,8 +112,9 @@ func (t *tools) fileTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "list_favorites",
 		Title:       "List the favorites",
-		Description: "List the files and folders the user marked as favorites, in one space or in all of them.",
+		Description: "List the files and folders the user marked as favorites, in one space or in all of them." + inView,
 		Annotations: readOnly("List the favorites"),
+		Meta:        withView(browserView),
 	}, t.listFavorites)
 }
 
@@ -120,7 +124,10 @@ type (
 		Path  string `json:"path,omitempty" jsonschema:"a folder of the space, like guides; empty for its top"`
 	}
 
+	// listing is a folder's content, with its space and path for the view's breadcrumb.
 	listing struct {
+		Space   opencloud.Space   `json:"space"`
+		Path    string            `json:"path"`
 		Entries []opencloud.Entry `json:"entries"`
 	}
 
@@ -185,7 +192,12 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 		return nil, listing{}, err
 	}
 
-	entries, err := c.List(ctx, sp, in.Path)
+	dir, err := opencloud.Clean(in.Path)
+	if err != nil {
+		return nil, listing{}, err
+	}
+
+	entries, err := c.List(ctx, sp, dir)
 	if err != nil {
 		return nil, listing{}, err
 	}
@@ -204,7 +216,7 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 		b.WriteString("The folder is empty.")
 	}
 
-	return text(b.String()), listing{Entries: entries}, nil
+	return text(b.String()), listing{Space: sp, Path: dir, Entries: entries}, nil
 }
 
 func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, any, error) {
@@ -532,4 +544,15 @@ func clip(s string) string {
 	}
 
 	return s
+}
+
+// listFolderDescription points to search for a whole tree: every list_folder opens a view of its own.
+func (t *tools) listFolderDescription() string {
+	d := "List the files and folders in a folder of a space, one level deep, with their sizes."
+	if t.searches {
+		d += " For every file of a space or of a folder and below, call search once with the space, the " +
+			"folder and type file instead of a list_folder per folder."
+	}
+
+	return d + inView
 }

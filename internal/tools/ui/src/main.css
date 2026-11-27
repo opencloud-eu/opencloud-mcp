@@ -1,5 +1,75 @@
-/* the design system ships its components' Tailwind classes unbuilt, the views build them; Tailwind
-   comes first, as its import orders the layers and the components layer has to beat the base reset */
-@import "@opencloud-eu/design-system/tailwind";
-@import "@opencloud-eu/design-system/dist/design-system.css";
-@source "../../../../node_modules/@opencloud-eu/design-system/dist";
+/* Tailwind, shadcn's base, and OpenCloud's color roles, which shared/view.js sets in the host's
+   light or dark, as shadcn's variables */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:where([data-color-scheme="dark"], [data-color-scheme="dark"] *));
+
+:root {
+  --radius: 0.625rem;
+  --background: var(--oc-role-surface);
+  --foreground: var(--oc-role-on-surface);
+  --card: var(--oc-role-surface);
+  --card-foreground: var(--oc-role-on-surface);
+  --popover: var(--oc-role-surface-container);
+  --popover-foreground: var(--oc-role-on-surface);
+  --primary: var(--oc-role-primary);
+  --primary-foreground: var(--oc-role-on-primary);
+  --secondary: var(--oc-role-secondary-container);
+  --secondary-foreground: var(--oc-role-on-secondary-container);
+  --muted: var(--oc-role-surface-container);
+  --muted-foreground: var(--oc-role-on-surface-variant);
+  --accent: var(--oc-role-surface-container-high);
+  --accent-foreground: var(--oc-role-on-surface);
+  --destructive: var(--oc-role-error);
+  --border: var(--oc-role-outline-variant);
+  --input: var(--oc-role-outline);
+  --ring: var(--oc-role-primary);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* the OpenCloud roles shadcn has no name for */
+  --color-tertiary: var(--oc-role-tertiary);
+  --color-tertiary-container: var(--oc-role-tertiary-container);
+  --color-on-tertiary-container: var(--oc-role-on-tertiary-container);
+  --color-error-container: var(--oc-role-error-container);
+  --color-on-error-container: var(--oc-role-on-error-container);
+  --color-surface-container-lowest: var(--oc-role-surface-container-lowest);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* the host's own background shows around the rounded corners, a page color would square them */
+  body {
+    @apply bg-transparent text-foreground;
+  }
+  /* a card's ring lies outside its box, the frame's edge would cut it */
+  #app {
+    @apply p-px;
+  }
+}

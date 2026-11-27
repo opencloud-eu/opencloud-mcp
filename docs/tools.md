@@ -28,7 +28,7 @@ it there, like a viewer writing.
 
 | Tool                  | Kind    | API   | What it does                                                                       |
 | --------------------- | ------- | ----- | ---------------------------------------------------------------------------------- |
-| `list_spaces`         | reads   | Graph | the spaces the user sees: personal, project spaces, shares, with name, id and etag |
+| `list_spaces`         | reads   | Graph | the spaces the user sees: personal, project spaces, shares, with name, id, etag, quota and link |
 | `get_space`           | reads   | Graph | one space with description, quota and use, readme and image                        |
 | `create_space`        | adds    | Graph | a project space with name, description and quota                                   |
 | `update_space`        | changes | Graph | name, description, readme, image or quota of a space                               |
@@ -44,7 +44,7 @@ it there, like a viewer writing.
 
 | Tool              | Kind    | API    | What it does                                                                                         |
 | ----------------- | ------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes                                       |
+| `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes, types, tags and links                |
 | `read_file`       | reads   | WebDAV | a file as text: markdown, text, CSV as written, a PDF by its text layer                              |
 | `read_section`    | reads   | WebDAV | one section of a markdown document by its heading                                                    |
 | `write_file`      | changes | WebDAV | creates a text file with its folders, or replaces one                                                |
@@ -189,15 +189,38 @@ LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CS
 `resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
 the CSP names.
 
-| View                   | Tool        | What it shows                                                     |
-| ---------------------- | ----------- | ----------------------------------------------------------------- |
-| `ui://opencloud/space` | `get_space` | a space with its description, its quota as a bar, readme and link |
+The tools with a view share one, `ui://opencloud/browser`, as a host such as LibreChat shows one
+view at a time. The view tells the tools' results apart by their shape and starts each under a
+breadcrumb from Spaces:
+
+| Tool                       | What it shows                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `list_spaces`              | the spaces as tiles, personal first, each with its quota                                                |
+| `get_space`                | a space with its description, its quota as a bar, readme and link                                       |
+| `list_folder`              | a folder as a table, folders first, sortable by name, size and change, with tags                        |
+| `search`, `list_favorites` | the hits as a table, best first, each with its space and folder and the words that matched              |
+| `list_trash`               | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
+| `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
+| `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
 
 A view is one page with its script and style inline and fetches nothing: the host loads it in a
-sandboxed frame, and everything it shows comes through the host from the tool's result. Views are
-Vue components on the official ext-apps SDK and OpenCloud's design system, in OpenCloud's light or
-dark colors as the host's theme says and in the host's font; `mise run ui` builds them, see
+sandboxed frame, and everything it shows comes through the host from the tool's result. When the
+host offers `serverTools`, a click moves within the view by calling the tools through the host: a
+tile opens its space with `get_space`, the breadcrumb, a folder or a hit's folder opens with
+`list_folder`, and Spaces with `list_spaces`. Otherwise a click opens OpenCloud, and a file always
+does. A row of a folder or of hits has a menu: Open in OpenCloud, and for a file, when the host
+offers `serverTools`, Open in app, which follows the link `open_in_app` gives. Views are React components with shadcn/ui on the official ext-apps SDK, in OpenCloud's light
+or dark colors as the host's theme says and in the host's font; `mise run ui` builds them, see
 [Install](../README.md#install).
+
+A host shows the view to the user, but hands the model only the result's text, and the model
+lists it again below the view. The server's instructions and the descriptions of these tools both
+tell it not to, and point to a single `search` with the space, the folder and `type` file for every
+file below a folder instead of a `list_folder` per folder, as every call opens a view of its own.
+Both, as a host may pass either: LibreChat fetches a server's instructions only when it connects at
+its start, which it cannot for a server behind OAuth; the demo gives it their text as
+`serverInstructions` instead. LibreChat v0.8.9 asks the user before every tool a view calls and
+opens no view by itself; neither can be turned off.
 
 ## Search
 

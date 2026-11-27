@@ -55,16 +55,23 @@ The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they m
 
 ## Views (MCP Apps)
 
-- A view is a Vue component `internal/tools/ui/src/<name>.vue`. All views share `index.html` and
-  `main.js` there; `mise run ui` builds each with Vite and vite-plugin-singlefile into
-  `ui/dist/<name>.html`, which `go:embed` takes. The build is gitignored, so every Go task depends
-  on `ui`.
-- `src/shared` holds what views share and is no view: `useView` (host, result, theme, font) and
-  `ViewFrame` (waiting and error). A view fetches nothing, so `OcIcon`, which loads its SVG by URL,
-  shows nothing there.
-- The components come from `@opencloud-eu/design-system` (AGPL-3.0). It ships its Tailwind
-  classes unbuilt: `main.css` builds them, and Tailwind's import has to come before the design
-  system's CSS, or the base reset beats the components.
+- A view is a React component `internal/tools/ui/src/views/<name>.jsx`. All views share
+  `index.html` and `main.jsx` in `src`; `mise run ui` builds each with Vite and
+  vite-plugin-singlefile into `ui/dist/<name>.html`, which `go:embed` takes. The build is
+  gitignored, so every Go task depends on `ui`.
+- `src/shared` holds what views share and is no view: `useView` (host, result, theme, font),
+  `ViewFrame` (waiting and error), `space.js`, `Quota` and `SpaceImage` (a space's kind, quota and
+  picture). A view fetches nothing, so a space's own image shows nothing there.
+- What lists spaces, folders or files goes into the one view `browser`, its pages in
+  `src/browser`: LibreChat shows one view at a time, so a second view of the same kind would make
+  the model open several. A new tool of that kind adds a page and its shape to `pageOf` in
+  `views/browser.jsx`; a view of its own is for what reads differently, like a document or a diff.
+- The components are shadcn/ui on Base UI (`components.json`, style base-nova) in
+  `src/components/ui`, copied in and ours to change: `npx shadcn add <name>` adds one. A component
+  comes with the first view that needs it. `@` is `src`, in `vite.config.js` and `jsconfig.json`.
+- `main.css` maps OpenCloud's color roles onto shadcn's variables (`--primary`, `--muted`, ...);
+  the roles shadcn has no name for are Tailwind colors of their own (`bg-error-container`).
 - The colors are OpenCloud's light and dark roles: `vite.config.js` reads them from the
-  `theme.json` of the release go.mod pins, and a view sets them from the host's theme.
+  `theme.json` of the release go.mod pins, and `useView` sets them as `--oc-role-*` from the host's
+  theme.
 - The image takes the build from the context: `mise run image`, not a bare `docker build`.

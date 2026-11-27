@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"maps"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -143,6 +144,71 @@ var kinds = map[string]string{
 	"list_activities": "reads", "list_notifications": "reads", "dismiss_notifications": "changes",
 
 	"list_apps": "reads", "open_in_app": "reads", "create_document": "adds",
+}
+
+// browsed are the tools whose result the browser shows
+var browsed = []string{
+	"list_spaces", "get_space", "list_folder", "search", "list_favorites", "list_trash", "list_shared_with_me", "list_shared_by_me",
+}
+
+func TestTheToolsOfTheBrowserKeepTheModelFromRepeatingIt(t *testing.T) {
+	cs, _ := connect(t)
+
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	desc := map[string]string{}
+	for _, tool := range res.Tools {
+		desc[tool.Name] = tool.Description
+	}
+
+	for _, name := range browsed {
+		if !strings.HasSuffix(desc[name], inView) {
+			t.Errorf("%s does not say the view shows it: %q", name, desc[name])
+		}
+	}
+
+	if !strings.Contains(desc["list_folder"], "call search once") {
+		t.Errorf("list_folder does not point to search: %q", desc["list_folder"])
+	}
+
+	if d := (&tools{}).listFolderDescription(); strings.Contains(d, "search") {
+		t.Errorf("without search list_folder still points to it: %q", d)
+	}
+
+	got := cs.InitializeResult().Instructions
+	for _, want := range []string{"instead of listing the items again", "one such call", "call search once"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the instructions %q miss %q", got, want)
+		}
+	}
+
+	if got := instructions(true, false); strings.Contains(got, "search once") {
+		t.Errorf("without search the instructions still point to it: %q", got)
+	}
+
+	if got := instructions(false, false); got != "" {
+		t.Errorf("without a tool of the browser the instructions are %q", got)
+	}
+}
+
+// the demo's LibreChat gets the instructions as text of its own, as it fetches none behind OAuth
+func TestTheDemoGivesLibreChatTheInstructions(t *testing.T) {
+	compose, err := os.ReadFile("../../compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := regexp.MustCompile(`serverInstructions: >-\n((?: {12}.*\n)+)`).FindSubmatch(compose)
+	if m == nil {
+		t.Fatal("compose.yaml gives LibreChat no serverInstructions")
+	}
+
+	if got := strings.Join(strings.Fields(string(m[1])), " "); got != instructions(true, true) {
+		t.Errorf("compose.yaml gives LibreChat\n%q\nbut the server says\n%q", got, instructions(true, true))
+	}
 }
 
 func TestTheToolsSayWhatTheyChange(t *testing.T) {
@@ -641,7 +707,7 @@ func TestAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 	}
 }
 
-func TestASpaceIsShownInItsView(t *testing.T) {
+func TestTheSpacesFoldersAndHitsAreShownInTheBrowser(t *testing.T) {
 	cs, _ := connect(t)
 
 	tools, err := cs.ListTools(t.Context(), nil)
@@ -649,12 +715,16 @@ func TestASpaceIsShownInItsView(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	i := slices.IndexFunc(tools.Tools, func(tool *mcp.Tool) bool { return tool.Name == "get_space" })
-	if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != "ui://opencloud/space" {
-		t.Errorf("get_space names no view: %v", tools.Tools[i].Meta)
+	const view = "ui://opencloud/browser"
+
+	for _, tool := range browsed {
+		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != view {
+			t.Errorf("%s names no view: %v", tool, tools.Tools[i].Meta)
+		}
 	}
 
-	res, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "ui://opencloud/space"})
+	res, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: view})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,6 +734,12 @@ func TestASpaceIsShownInItsView(t *testing.T) {
 	if page := res.Contents[0]; page.MIMEType != "text/html;profile=mcp-app" || !strings.Contains(page.Text, "ui/initialize") ||
 		strings.Contains(page.Text, "<script src=") || strings.Contains(page.Text, "<link") {
 		t.Errorf("the view %s %.200q", page.MIMEType, page.Text)
+	}
+
+	// a frame whose color-scheme differs from its host's gets an opaque canvas, which squares
+	// the card's rounded corners; LibreChat leaves it normal
+	if strings.Contains(res.Contents[0].Text, `name="color-scheme"`) {
+		t.Error("the view sets its color-scheme")
 	}
 
 	// a host may read the view's _meta from the document alone, and opens the view's link to
@@ -682,7 +758,125 @@ func TestASpaceIsShownInItsView(t *testing.T) {
 	}
 
 	if sp, _ := got.StructuredContent.(map[string]any); got.IsError || sp["name"] != "Docs" || sp["id"] != "storage$docs" {
-		t.Errorf("what the view shows %v", got.StructuredContent)
+		t.Errorf("what the view of get_space shows %v", got.StructuredContent)
+	}
+
+	got, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_spaces", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// a tile opens its space, so each carries its link
+	all, _ := got.StructuredContent.(map[string]any)["spaces"].([]any)
+	if got.IsError || !slices.ContainsFunc(all, func(s any) bool {
+		sp, _ := s.(map[string]any)
+		return sp["name"] == "Docs" && sp["link"] == "https://cloud.example.com/f/storage$docs"
+	}) {
+		t.Errorf("what the view of list_spaces shows %v", got.StructuredContent)
+	}
+
+	if out, isErr := call(t, cs, "add_tags", map[string]any{"space": "Docs", "path": "guides/install.md", "tags": []string{"howto"}}); isErr {
+		t.Fatal(out)
+	}
+
+	got, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_folder", Arguments: map[string]any{"space": "Docs", "path": "/guides/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the breadcrumb names the space and the path, a row its type and tags, and a click opens it
+	folder, _ := got.StructuredContent.(map[string]any)
+	sp, _ := folder["space"].(map[string]any)
+	entries, _ := folder["entries"].([]any)
+
+	if got.IsError || sp["id"] != "storage$docs" || sp["name"] != "Docs" || folder["path"] != "guides" || !slices.ContainsFunc(entries, func(e any) bool {
+		it, _ := e.(map[string]any)
+		tags, _ := it["tags"].([]any)
+
+		return it["path"] == "guides/install.md" && it["mimeType"] == "text/markdown" && len(tags) == 1 && tags[0] == "howto" &&
+			strings.HasPrefix(fmt.Sprint(it["link"]), "https://cloud.example.com/f/storage$docs")
+	}) {
+		t.Errorf("what the view of list_folder shows %v", got.StructuredContent)
+	}
+
+	got, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"space": "Docs", "query": "restore"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// a hit opens in OpenCloud by its id, the id's ! escaped as LibreGraph's links have it, and its
+	// folder in the view by its space
+	found, _ := got.StructuredContent.(map[string]any)
+	hits, _ := found["hits"].([]any)
+
+	if got.IsError || found["query"] == "" || !slices.ContainsFunc(hits, func(h any) bool {
+		it, _ := h.(map[string]any)
+
+		return it["path"] == "restore.md" && it["space"] == "storage$docs" && it["spaceName"] == "Docs" &&
+			regexp.MustCompile(`^http://127\.0\.0\.1:\d+/f/storage\$docs%21[0-9a-f]+$`).MatchString(fmt.Sprint(it["link"]))
+	}) {
+		t.Errorf("what the view of search shows %v", got.StructuredContent)
+	}
+}
+
+func TestTheTrashAndTheSharesAreShownInTheBrowser(t *testing.T) {
+	alice, bob, _ := connectBoth(t)
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"delete_item", map[string]any{"space": "Docs", "path": "restore.md"}},
+		{"share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"bob"}, "role": "Can view"}},
+		{"create_link", map[string]any{"space": "Docs", "path": "guides", "password": "Demo-Pass-2026!"}},
+	} {
+		if out, isErr := call(t, alice, c.tool, c.args); isErr {
+			t.Fatalf("%s %q", c.tool, out)
+		}
+	}
+
+	// a row of the trash names its space, as it may hold every space's
+	got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_trash", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, _ := got.StructuredContent.(map[string]any)["deleted"].([]any)
+	if got.IsError || !slices.ContainsFunc(deleted, func(d any) bool {
+		it, _ := d.(map[string]any)
+		return it["path"] == "restore.md" && it["spaceName"] == "Docs" && it["deleted"] != nil
+	}) {
+		t.Errorf("what the view of list_trash shows %v", got.StructuredContent)
+	}
+
+	// a row of what the user shares opens it, and shows with whom and its links
+	got, err = alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_shared_by_me", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shared, _ := got.StructuredContent.(map[string]any)["shared"].([]any)
+	if got.IsError || !slices.ContainsFunc(shared, func(o any) bool {
+		it, _ := o.(map[string]any)
+		grants, _ := it["grants"].([]any)
+
+		return it["path"] == "guides" && it["spaceName"] == "Docs" && len(grants) == 2 &&
+			strings.HasPrefix(fmt.Sprint(it["link"]), "https://cloud.example.com/f/storage$docs")
+	}) {
+		t.Errorf("what the view of list_shared_by_me shows %v", got.StructuredContent)
+	}
+
+	got, err = bob.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_shared_with_me", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	received, _ := got.StructuredContent.(map[string]any)["shares"].([]any)
+	if got.IsError || !slices.ContainsFunc(received, func(r any) bool {
+		it, _ := r.(map[string]any)
+		return it["name"] == "guides" && it["by"] == "Alice Example" && it["role"] == "Can view" && it["folder"] == true
+	}) {
+		t.Errorf("what the view of list_shared_with_me shows %v", got.StructuredContent)
 	}
 }
 
@@ -755,6 +949,13 @@ func TestTheActivitiesNotificationsAndApps(t *testing.T) {
 		if out, isErr := call(t, s.user, s.tool, s.args); isErr || !strings.HasPrefix(out, s.want) {
 			t.Fatalf("%s %v: %q", s.tool, s.args, out)
 		}
+	}
+
+	// the browser's menu follows the link of the result, not of the text
+	got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "open_in_app", Arguments: map[string]any{"space": "Docs", "path": "reports/q4.odt"}})
+	if link, _ := got.StructuredContent.(map[string]any)["link"].(string); err != nil || got.IsError ||
+		!strings.HasPrefix(link, "https://cloud.example.com/external?app=CollaboraOnline&fileId=storage%24docs%21") {
+		t.Errorf("the link open_in_app gives the view %v %v", got, err)
 	}
 
 	for _, c := range []struct {

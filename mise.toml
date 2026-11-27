@@ -4,13 +4,13 @@ golangci-lint = "2.15.0"
 node = "24.22.3"
 
 [tasks.ui]
-description = "the MCP Apps views: each component of internal/tools/ui/src built by Vite into one HTML file, which go:embed takes"
+description = "the MCP Apps views: each component of internal/tools/ui/src/views built by Vite into one HTML file, which go:embed takes"
 sources = ["package-lock.json", "vite.config.js", "go.mod", "internal/tools/ui/src/**/*"]
 outputs = ["internal/tools/ui/dist/*.html"]
 run = [
   "npm ci --no-audit --no-fund",
   "rm -rf internal/tools/ui/dist",
-  'for view in internal/tools/ui/src/*.vue; do VIEW="$(basename "$view" .vue)" node_modules/.bin/vite build; done',
+  'for view in internal/tools/ui/src/views/*.jsx; do VIEW="$(basename "$view" .jsx)" node_modules/.bin/vite build; done',
 ]
 
 [tasks.build]

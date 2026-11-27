@@ -1,0 +1,50 @@
+// the hits of search or list_favorites, best first, each with its space and folder and what matched
+import { SearchXIcon } from "lucide-react";
+import FileTable, { Name, Where } from "./FileTable";
+import { actions, dir, icon, marks } from "./files";
+import Nothing from "./Nothing";
+
+export default function Hits({ found, nav }) {
+  if (!found.hits?.length) {
+    return (
+      <Nothing Icon={SearchXIcon}>
+        Nothing matches <code className="font-mono">{found.query}</code>.
+      </Nothing>
+    );
+  }
+
+  const best = [...found.hits].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  return (
+    <>
+      <p className="px-2 text-sm text-muted-foreground">
+        {best.length} for <code className="font-mono">{found.query}</code>
+      </p>
+      <FileTable
+        rows={best}
+        rowKey={(h) => `${h.space}/${h.path}`}
+        presorted
+        menu={(h) => actions(h, h.space, nav)}
+        name={(h) => (
+          <span className="grid gap-0.5">
+            <Name entry={h} Icon={icon(h)} open={(h.folder && nav.folder(h.space, h.path)) || nav.link(h.link)} />
+            <Where entry={h} open={nav.folder(h.space, dir(h.path))} />
+            {h.highlights && (
+              <span className="truncate text-xs text-muted-foreground">
+                {marks(h.highlights).map((m, i) =>
+                  m.marked ? (
+                    <mark key={i} className="rounded-sm bg-tertiary-container px-0.5 text-on-tertiary-container">
+                      {m.text}
+                    </mark>
+                  ) : (
+                    m.text
+                  ),
+                )}
+              </span>
+            )}
+          </span>
+        )}
+      />
+    </>
+  );
+}

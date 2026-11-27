@@ -30,6 +30,8 @@ type Hit struct {
 	Favorite   bool     `json:"favorite,omitempty"`
 	Score      float64  `json:"score,omitempty"`
 	Highlights string   `json:"highlights,omitempty"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 }
 
 // Search asks OpenCloud's search what the KQL query finds in the space, or in every space the
@@ -97,9 +99,17 @@ func (c *Client) Search(ctx context.Context, sp *Space, query string, limit int)
 
 	for _, r := range ms.Responses {
 		h, ok := hit(r, spaces)
-		if ok {
-			hits = append(hits, h)
+		if !ok {
+			continue
 		}
+
+		// the search gives no web URL; OpenCloud's LibreGraph makes it of the id the same way, the
+		// id's ! escaped, which JoinPath would leave
+		if h.ID != "" {
+			h.Link = c.base + "/f/" + url.PathEscape(h.ID)
+		}
+
+		hits = append(hits, h)
 	}
 
 	return hits, nil
