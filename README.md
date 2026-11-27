@@ -17,19 +17,23 @@ token or through MCP authorization with OpenID Connect. It keeps no state of its
 cache, no background copy. Every request goes straight to OpenCloud as the signed-in user.
 
 It speaks MCP 2026-07-28 (stateless, `server/discover`, `subscriptions/listen`) and the older
-revisions as far as the [go-sdk](https://github.com/modelcontextprotocol/go-sdk) serves them.
+revisions as far as the [go-sdk](https://github.com/modelcontextprotocol/go-sdk) serves them. A
+host that speaks MCP Apps shows some results in [views](docs/tools.md#views).
 
 ## Install
 
 Tested with OpenCloud 9.0.0. Earlier versions are not supported; later ones should work but are
 not checked.
 
-From source, with [mise](https://mise.jdx.dev) providing Go and the linter:
+From source, with [mise](https://mise.jdx.dev) providing Go, Node and the linter:
 
 ``` console
 mise install
 mise run build      # bin/opencloud-mcp
 ```
+
+The binary embeds the [views](docs/tools.md#views), which `mise run ui` builds from npm packages
+first; every task that builds depends on it, and a bare `go build` without it fails.
 
 Or as a container image:
 

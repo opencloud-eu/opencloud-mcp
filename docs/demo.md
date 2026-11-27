@@ -39,6 +39,10 @@ mise run demo:tokens   # alice's and bob's app tokens as exports
 mise run demo:reset    # stops it and deletes the data and the server's image
 ```
 
+To work on the server, split the demo: `mise run demo:env` runs the rest in the foreground, and
+`mise run demo:mcp` beside it rebuilds the server with its log. Ctrl-C and `demo:mcp` again takes a
+change; OpenCloud, Rauthy and LibreChat stay up.
+
 Collabora signs its requests to OpenCloud with a WOPI proof key, made once by
 `collabora-proof-key` and kept in a volume.
 

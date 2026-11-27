@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
 	"maps"
@@ -77,7 +78,7 @@ func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.Client
 
 	st, ct := mcp.NewInMemoryTransports()
 
-	ss, err := New(Options{Access: As(c), Version: "test"}).Connect(t.Context(), st, nil)
+	ss, err := New(Options{Access: As(c), Version: "test", Cloud: cloud.URL()}).Connect(t.Context(), st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,6 +638,51 @@ func TestAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 		if out, isErr := call(t, alice, c.tool, c.args); !isErr || !strings.Contains(out, c.want) {
 			t.Errorf("%s %v: %q", c.tool, c.args, out)
 		}
+	}
+}
+
+func TestASpaceIsShownInItsView(t *testing.T) {
+	cs, _ := connect(t)
+
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	i := slices.IndexFunc(tools.Tools, func(tool *mcp.Tool) bool { return tool.Name == "get_space" })
+	if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != "ui://opencloud/space" {
+		t.Errorf("get_space names no view: %v", tools.Tools[i].Meta)
+	}
+
+	res, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "ui://opencloud/space"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// ui/initialize is the ext-apps SDK's handshake, there only when the SDK is bundled in; a host
+	// fetches nothing for a view, so no script or style may come from elsewhere
+	if page := res.Contents[0]; page.MIMEType != "text/html;profile=mcp-app" || !strings.Contains(page.Text, "ui/initialize") ||
+		strings.Contains(page.Text, "<script src=") || strings.Contains(page.Text, "<link") {
+		t.Errorf("the view %s %.200q", page.MIMEType, page.Text)
+	}
+
+	// a host may read the view's _meta from the document alone, and opens the view's link to
+	// OpenCloud only when the CSP names its origin
+	ui, _ := res.Contents[0].Meta["ui"].(map[string]any)
+	csp, _ := ui["csp"].(map[string]any)
+	// the fake OpenCloud of connect listens on httptest's loopback address
+	if domains, _ := csp["resourceDomains"].([]any); ui["prefersBorder"] != false || len(domains) != 1 ||
+		!regexp.MustCompile(`^http://127\.0\.0\.1:\d+$`).MatchString(fmt.Sprint(domains[0])) {
+		t.Errorf("the view's document carries no _meta.ui with OpenCloud's origin: %v", res.Contents[0].Meta)
+	}
+
+	got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_space", Arguments: map[string]any{"space": "Docs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if sp, _ := got.StructuredContent.(map[string]any); got.IsError || sp["name"] != "Docs" || sp["id"] != "storage$docs" {
+		t.Errorf("what the view shows %v", got.StructuredContent)
 	}
 }
 

@@ -11,6 +11,9 @@ import (
 )
 
 func (t *tools) spaceTools(s *mcp.Server) {
+	v := t.view(spaceView)
+	s.AddResource(v, readView(v))
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_spaces",
 		Title:       "List the spaces",
@@ -23,6 +26,7 @@ func (t *tools) spaceTools(s *mcp.Server) {
 		Title:       "Get a space",
 		Description: "Get a space with its description, quota and use, and the paths of its readme and image.",
 		Annotations: readOnly("Get a space"),
+		Meta:        withView(spaceView),
 	}, t.getSpace)
 
 	add(t, s, &mcp.Tool{

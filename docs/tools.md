@@ -178,6 +178,27 @@ the folder up to the typed path's last `/`.
 The older `resources/subscribe` is answered, but the stateless server has no stream to tell a
 change on; a client of that revision re-reads.
 
+## Views
+
+A host that speaks [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) shows the result
+of some tools in a view of its own instead of the text alone; any other client reads the text, as
+before. A tool with a view names it in `_meta.ui.resourceUri`, the view is a resource of type
+`text/html;profile=mcp-app`, and the page draws the tool's `structuredContent`. The view's own
+`_meta.ui` comes in the listing and in the document of `resources/read`, where hosts such as
+LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CSP's
+`resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
+the CSP names.
+
+| View                   | Tool        | What it shows                                                     |
+| ---------------------- | ----------- | ----------------------------------------------------------------- |
+| `ui://opencloud/space` | `get_space` | a space with its description, its quota as a bar, readme and link |
+
+A view is one page with its script and style inline and fetches nothing: the host loads it in a
+sandboxed frame, and everything it shows comes through the host from the tool's result. Views are
+Vue components on the official ext-apps SDK and OpenCloud's design system, in OpenCloud's light or
+dark colors as the host's theme says and in the host's font; `mise run ui` builds them, see
+[Install](../README.md#install).
+
 ## Search
 
 `search` is OpenCloud's search service, the same one the web UI's search bar uses: a WebDAV

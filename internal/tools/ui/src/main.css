@@ -1,0 +1,5 @@
+/* the design system ships its components' Tailwind classes unbuilt, the views build them; Tailwind
+   comes first, as its import orders the layers and the components layer has to beat the base reset */
+@import "@opencloud-eu/design-system/tailwind";
+@import "@opencloud-eu/design-system/dist/design-system.css";
+@source "../../../../node_modules/@opencloud-eu/design-system/dist";

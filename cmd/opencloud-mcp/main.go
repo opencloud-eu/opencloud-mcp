@@ -234,7 +234,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 			return err
 		}
 
-		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly})
+		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, Cloud: cloud.URL()})
 		if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -281,7 +281,7 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 		}
 
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly})
+			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, Cloud: cloud.URL()})
 		}, opts)
 		// a web page the user visits cannot call the tools from the browser
 		mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(mcpHandler))
@@ -305,7 +305,7 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly})
+		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, Cloud: cloud.URL()})
 	}, opts)
 	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(signin.Handler(mcpHandler, in)))
 

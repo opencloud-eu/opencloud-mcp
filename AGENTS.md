@@ -8,7 +8,8 @@ Everything runs through mise (`mise.toml`):
 
 - `mise run build`, `mise run lint`, `mise run test`
 - `mise run test:live`: all tests, the live ones against the demo as alice, with bob as the second user
-- `mise run demo`: the compose demo in the foreground; `demo:tokens` and `demo:reset` beside it
+- `mise run demo`: the compose demo in the foreground; `demo:tokens` and `demo:reset` beside it;
+  `demo:env` and `demo:mcp` split it, to rebuild the server alone
 
 Run golangci-lint through mise (`mise exec -- golangci-lint run ./...`); a system binary may be
 older than the config.
@@ -51,3 +52,19 @@ The release is pinned in several places that move together:
 Then `mise run demo:reset`, `mise run demo` and, beside it, `mise run test:live`.
 
 The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they move together.
+
+## Views (MCP Apps)
+
+- A view is a Vue component `internal/tools/ui/src/<name>.vue`. All views share `index.html` and
+  `main.js` there; `mise run ui` builds each with Vite and vite-plugin-singlefile into
+  `ui/dist/<name>.html`, which `go:embed` takes. The build is gitignored, so every Go task depends
+  on `ui`.
+- `src/shared` holds what views share and is no view: `useView` (host, result, theme, font) and
+  `ViewFrame` (waiting and error). A view fetches nothing, so `OcIcon`, which loads its SVG by URL,
+  shows nothing there.
+- The components come from `@opencloud-eu/design-system` (AGPL-3.0). It ships its Tailwind
+  classes unbuilt: `main.css` builds them, and Tailwind's import has to come before the design
+  system's CSS, or the base reset beats the components.
+- The colors are OpenCloud's light and dark roles: `vite.config.js` reads them from the
+  `theme.json` of the release go.mod pins, and a view sets them from the host's theme.
+- The image takes the build from the context: `mise run image`, not a bare `docker build`.
