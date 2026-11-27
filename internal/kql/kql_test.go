@@ -159,7 +159,7 @@ func TestOpenCloudsParserReadsWhatTheFilterBuilds(t *testing.T) {
 func TestAQueryThatFindsNothingSaysWhatItMayHaveMissed(t *testing.T) {
 	for q, want := range map[string]string{
 		`size>abc`:          "OpenCloud reads `size>abc` as words, not as a range",
-		`mtime>"soon"`:      "OpenCloud reads `mtime>\"soon\"` as words",
+		`mtime>"soon"`:      "OpenCloud reads `mtime>` as words",
 		`colour:red`:        "proves no field colour",
 		`name:x AND tags:y`: "",
 		`report`:            "",

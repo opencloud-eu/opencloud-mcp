@@ -4,7 +4,7 @@ name: opencloud-mcp
 
 services:
   proxy:
-    image: caddy:2.11.7-alpine
+    image: caddy:2.11.9-alpine
     volumes:
       - ./compose/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
@@ -72,6 +72,7 @@ services:
     volumes:
       - ./compose/opencloud/csp.yaml:/etc/opencloud-demo/csp.yaml:ro
       - ./compose/opencloud/seed.sh:/etc/opencloud-demo/seed.sh:ro
+      - ./compose/opencloud/seed:/etc/opencloud-demo/seed:ro
       - opencloud-config:/etc/opencloud
       - opencloud-data:/var/lib/opencloud
     depends_on:
@@ -86,7 +87,7 @@ services:
 
   # after github.com/opencloud-eu/opencloud-compose search/tika.yml
   tika:
-    image: apache/tika:4.2.0-1
+    image: apache/tika:4.2.0-2
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9998 && printf 'GET /tika HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep '200 OK' <&3"]
       interval: 5s
@@ -110,7 +111,7 @@ services:
       - collabora-proof-key:/proof
 
   collabora:
-    image: collabora/code:26.04.5.2.1
+    image: collabora/code:26.04.6.2.1
     environment:
       aliasgroup1: http://cloud.localhost
       extra_params: >
@@ -168,7 +169,7 @@ services:
     restart: on-failure
 
   chat:
-    image: registry.librechat.ai/librechat-ai/librechat:v0.8.8
+    image: registry.librechat.ai/librechat-ai/librechat:v0.8.9
     environment:
       <<: &librechat
         HOST: 0.0.0.0
@@ -201,14 +202,14 @@ services:
     depends_on: [chat-db, mcp, proxy]
 
   chat-db:
-    image: mongo:8.0.20
+    image: mongo:8.0.38
     command: mongod --noauth --quiet
     volumes:
       - chat-db:/data/db
 
   # waits for chat to set the database up, or it warns about the credentials on every start
   chat-user:
-    image: registry.librechat.ai/librechat-ai/librechat:v0.8.8
+    image: registry.librechat.ai/librechat-ai/librechat:v0.8.9
     environment: *librechat
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -235,7 +236,7 @@ configs:
   # compose puts the model API from the shell or its env file in; LibreChat itself would not
   librechat:
     content: |
-      version: 1.3.17
+      version: 1.3.19
       cache: true
       mcpSettings:
         # both are private addresses, which LibreChat refuses by default
