@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -179,7 +180,7 @@ func TestTheToolsOfTheBrowserKeepTheModelFromRepeatingIt(t *testing.T) {
 	}
 
 	got := cs.InitializeResult().Instructions
-	for _, want := range []string{"instead of listing the items again", "one such call", "call search once"} {
+	for _, want := range []string{"instead of listing the items again", "one such call", "instead of repeating its text", "call search once"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the instructions %q miss %q", got, want)
 		}
@@ -631,6 +632,8 @@ func TestAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		{"share_item", map[string]any{"space": "Docs", "path": "", "recipients": []string{"bob"}, "role": "Can view"}, "add_space_member gives access to the whole space"},
 		{"share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"nobody"}, "role": "Can view"}, `OpenCloud knows no user or group "nobody"`},
 		{"share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"bob"}, "role": "Can view", "expires": "soon"}, `"soon" is no date`},
+		{"share_item", map[string]any{"space": "Docs", "path": "guides/install.md", "recipients": []string{"bob"}, "role": "Can view"},
+			"guides/install.md in the space Docs is shared with Bob Example already; update_permission changes that share"},
 		{"remove_permission", map[string]any{"space": "Docs", "path": "guides", "permission": link}, "not found"},
 		{"list_shared_by_me", map[string]any{"only": "groups"}, "only is people or links"},
 		{"accept_share", map[string]any{"share": "nothing"}, `nothing named "nothing" is shared with alice`},
@@ -819,6 +822,219 @@ func TestTheSpacesFoldersAndHitsAreShownInTheBrowser(t *testing.T) {
 	}
 }
 
+func TestADocumentIsShownInItsView(t *testing.T) {
+	cs, _ := connect(t)
+
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const view = "ui://opencloud/document"
+
+	for _, tool := range []string{"read_file", "read_section"} {
+		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != view ||
+			!strings.HasSuffix(tools.Tools[i].Description, inDocumentView) {
+			t.Errorf("%s names no view or lets the model repeat the text: %v %q", tool, tools.Tools[i].Meta, tools.Tools[i].Description)
+		}
+	}
+
+	res, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: view})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if page := res.Contents[0]; page.MIMEType != "text/html;profile=mcp-app" || !strings.Contains(page.Text, "ui/initialize") ||
+		strings.Contains(page.Text, "<script src=") || strings.Contains(page.Text, "<link") {
+		t.Errorf("the view %s %.200q", page.MIMEType, page.Text)
+	}
+
+	// the view gets the text as the model does, without the outline, with what it is and where
+	for _, c := range []struct {
+		tool, path string
+		args       map[string]any
+		text       string
+	}{
+		{"read_file", "guides/install.md", map[string]any{"space": "Docs", "path": "/guides/install.md"}, "Install with apt install larkspur-agent."},
+		{"read_section", "restore.md", map[string]any{"space": "Docs", "path": "restore.md", "heading": "single file"}, "## A single file"},
+	} {
+		got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		doc, _ := got.StructuredContent.(map[string]any)
+		space, _ := doc["space"].(map[string]any)
+
+		if got.IsError || doc["path"] != c.path || space["name"] != "Docs" || doc["mimeType"] != "text/markdown" ||
+			!strings.HasPrefix(fmt.Sprint(doc["text"]), c.text) || strings.Contains(fmt.Sprint(doc["text"]), "Its outline") ||
+			!regexp.MustCompile(`^https://cloud\.example\.com/f/storage\$docs%21[0-9a-f]+$`).MatchString(fmt.Sprint(doc["link"])) {
+			t.Errorf("what the view of %s shows %v", c.tool, got.StructuredContent)
+		}
+	}
+}
+
+func TestTheSharesAreShownInTheirView(t *testing.T) {
+	alice, _, _ := connectBoth(t)
+
+	tools, err := alice.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const view = "ui://opencloud/shares"
+
+	for _, tool := range []string{"list_permissions", "list_space_members", "share_item", "create_link", "update_permission",
+		"set_link_password", "remove_permission", "add_space_member", "update_space_member", "remove_space_member"} {
+		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != view || !strings.HasSuffix(tools.Tools[i].Description, inView) {
+			t.Errorf("%s names no view or lets the model list the shares again: %v %q", tool, tools.Tools[i].Meta, tools.Tools[i].Description)
+		}
+	}
+
+	// the view copies a link, which a host's frame allows only when asked
+	res, err := alice.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: view})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ui, _ := res.Contents[0].Meta["ui"].(map[string]any); res.Contents[0].MIMEType != appMIME || ui["permissions"] == nil {
+		t.Errorf("the view %s %v", res.Contents[0].MIMEType, res.Contents[0].Meta)
+	}
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"bob"}, "role": "Can view"}},
+		{"create_link", map[string]any{"space": "Docs", "path": "guides", "password": "Demo-Pass-2026!"}},
+	} {
+		if out, isErr := call(t, alice, c.tool, c.args); isErr {
+			t.Fatalf("%s %q", c.tool, out)
+		}
+	}
+
+	// the view gets what it is and where, its link, and the shares and links as the model does
+	got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_permissions", Arguments: map[string]any{"space": "Docs", "path": "guides"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ := got.StructuredContent.(map[string]any)
+	space, _ := a["space"].(map[string]any)
+	grants, _ := a["grants"].([]any)
+
+	if got.IsError || a["path"] != "guides" || a["folder"] != true || space["name"] != "Docs" || len(grants) != 2 ||
+		!regexp.MustCompile(`^https://cloud\.example\.com/f/storage\$docs%21[0-9a-f]+$`).MatchString(fmt.Sprint(a["link"])) {
+		t.Errorf("what the view of list_permissions shows %v", got.StructuredContent)
+	}
+
+	// a space's members are the space's own shares, without a path
+	got, err = alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_space_members", Arguments: map[string]any{"space": "Docs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ = got.StructuredContent.(map[string]any)
+	space, _ = a["space"].(map[string]any)
+
+	if got.IsError || a["path"] != nil || space["name"] != "Docs" || a["grants"] == nil {
+		t.Errorf("what the view of list_space_members shows %v", got.StructuredContent)
+	}
+}
+
+func TestAChangeOfAShareShowsAllSharesWithItMarked(t *testing.T) {
+	alice, _, _ := connectBoth(t)
+
+	// change calls tool and is what the view gets: the item's shares and links after it, and the
+	// ids it marks
+	change := func(tool string, args map[string]any) (grants []map[string]any, changed []any, raw string) {
+		t.Helper()
+
+		got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.IsError {
+			t.Fatalf("%s %v", tool, got.Content[0])
+		}
+
+		b, err := json.Marshal(got.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var a struct {
+			Grants  []map[string]any `json:"grants"`
+			Changed []any            `json:"changed"`
+		}
+		if err := json.Unmarshal(b, &a); err != nil {
+			t.Fatal(err)
+		}
+
+		return a.Grants, a.Changed, string(b)
+	}
+
+	guides := func(more map[string]any) map[string]any {
+		args := map[string]any{"space": "Docs", "path": "guides"}
+		maps.Copy(args, more)
+
+		return args
+	}
+
+	grants, changed, _ := change("share_item", guides(map[string]any{"recipients": []string{"bob"}, "role": "Can view"}))
+	if len(grants) != 1 || len(changed) != 1 || changed[0] != grants[0]["id"] {
+		t.Fatalf("after share_item %v marked %v", grants, changed)
+	}
+
+	share := grants[0]["id"]
+
+	grants, changed, raw := change("create_link", guides(map[string]any{"password": "Demo-Pass-2026!"}))
+	if len(grants) != 2 || len(changed) != 1 || changed[0] == share || strings.Contains(raw, "Demo-Pass-2026!") {
+		t.Fatalf("after create_link %s", raw)
+	}
+
+	link := changed[0]
+
+	// a password never comes back, the link only says it has one
+	grants, changed, raw = change("set_link_password", guides(map[string]any{"permission": link, "password": "Other-Pass-2026!"}))
+	if len(grants) != 2 || len(changed) != 1 || changed[0] != link || strings.Contains(raw, "Other-Pass-2026!") {
+		t.Errorf("after set_link_password %s", raw)
+	}
+
+	grants, changed, _ = change("update_permission", guides(map[string]any{"permission": share, "role": "Can edit"}))
+	if len(grants) != 2 || len(changed) != 1 || changed[0] != share {
+		t.Errorf("after update_permission %v marked %v", grants, changed)
+	}
+
+	// a removed share is gone from the view, with nothing to mark
+	grants, changed, _ = change("remove_permission", guides(map[string]any{"permission": share}))
+	if len(grants) != 1 || grants[0]["id"] != link || len(changed) != 0 {
+		t.Errorf("after remove_permission %v marked %v", grants, changed)
+	}
+
+	before, _, _ := change("list_space_members", map[string]any{"space": "Docs"})
+
+	grants, changed, _ = change("add_space_member", map[string]any{"space": "Docs", "recipient": "bob", "role": "Can view"})
+	if len(grants) != len(before)+1 || len(changed) != 1 {
+		t.Fatalf("after add_space_member %v marked %v", grants, changed)
+	}
+
+	member := changed[0]
+
+	grants, changed, _ = change("update_space_member", map[string]any{"space": "Docs", "permission": member, "role": "Can edit"})
+	if len(grants) != len(before)+1 || len(changed) != 1 || changed[0] != member {
+		t.Errorf("after update_space_member %v marked %v", grants, changed)
+	}
+
+	grants, changed, _ = change("remove_space_member", map[string]any{"space": "Docs", "permission": member})
+	if len(grants) != len(before) || len(changed) != 0 {
+		t.Errorf("after remove_space_member %v marked %v", grants, changed)
+	}
+}
+
 func TestTheTrashAndTheSharesAreShownInTheBrowser(t *testing.T) {
 	alice, bob, _ := connectBoth(t)
 
@@ -877,6 +1093,31 @@ func TestTheTrashAndTheSharesAreShownInTheBrowser(t *testing.T) {
 		return it["name"] == "guides" && it["by"] == "Alice Example" && it["role"] == "Can view" && it["folder"] == true
 	}) {
 		t.Errorf("what the view of list_shared_with_me shows %v", got.StructuredContent)
+	}
+
+	// a row's menu replaces the row by the share a change gives, found by its id
+	i := slices.IndexFunc(received, func(r any) bool { return r.(map[string]any)["name"] == "guides" })
+	id := received[i].(map[string]any)["id"]
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		key  string
+		want bool
+	}{
+		{"hide_share", map[string]any{"share": id, "hidden": true}, "hidden", true},
+		{"accept_share", map[string]any{"share": id}, "accepted", true},
+		{"decline_share", map[string]any{"share": id}, "accepted", false},
+	} {
+		got, err = bob.CallTool(t.Context(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		after, _ := got.StructuredContent.(map[string]any)
+		if got.IsError || after["id"] != id || (after[c.key] == true) != c.want {
+			t.Errorf("what %s gives the row %v", c.tool, got.StructuredContent)
+		}
 	}
 }
 

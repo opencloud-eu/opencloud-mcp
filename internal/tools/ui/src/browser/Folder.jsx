@@ -2,7 +2,7 @@
 import { FolderOpenIcon } from "lucide-react";
 import FileTable, { Name } from "./FileTable";
 import { actions, icon } from "./files";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
 
 const foldersFirst = (a, b) => Number(!!b.folder) - Number(!!a.folder);
 

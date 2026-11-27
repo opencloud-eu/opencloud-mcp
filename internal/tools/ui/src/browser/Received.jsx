@@ -1,13 +1,25 @@
 // what others share with the user, as list_shared_with_me gives it: by whom, the role, and
-// whether the user accepted or hid it
-import { FileIcon, FolderIcon, InboxIcon } from "lucide-react";
+// whether the user accepted or hid it, which a row's menu changes where the host relays tools
+import { CheckIcon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, InboxIcon, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
+import { RowMenu } from "./FileTable";
 
 const status = (r) => (r.hidden ? "Hidden" : r.accepted ? "Accepted" : "Not accepted");
 
-export default function Received({ shares }) {
+// decline takes an accepted share out of the user's shares and does nothing to one not accepted
+const actions = (r, nav) =>
+  [
+    r.accepted
+      ? { label: "Decline", Icon: XIcon, onClick: nav.share("decline_share", { share: r.id }) }
+      : { label: "Accept", Icon: CheckIcon, onClick: nav.share("accept_share", { share: r.id }) },
+    r.hidden
+      ? { label: "Show", Icon: EyeIcon, onClick: nav.share("hide_share", { share: r.id, hidden: false }) }
+      : { label: "Hide", Icon: EyeOffIcon, onClick: nav.share("hide_share", { share: r.id, hidden: true }) },
+  ].filter((a) => a.onClick);
+
+export default function Received({ shares, nav }) {
   if (!shares?.length) {
     return <Nothing Icon={InboxIcon}>Nothing is shared with you.</Nothing>;
   }
@@ -20,6 +32,9 @@ export default function Received({ shares }) {
           <TableHead>Shared by</TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -37,6 +52,9 @@ export default function Received({ shares }) {
               <TableCell className="text-muted-foreground">{r.role}</TableCell>
               <TableCell>
                 <Badge variant={r.accepted && !r.hidden ? "secondary" : "outline"}>{status(r)}</Badge>
+              </TableCell>
+              <TableCell className="w-0 py-1">
+                <RowMenu name={r.name} actions={actions(r, nav)} />
               </TableCell>
             </TableRow>
           );

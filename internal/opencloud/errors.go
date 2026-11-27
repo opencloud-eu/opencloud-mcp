@@ -19,7 +19,8 @@ var (
 	ErrNotAFile = errors.New("not a file")
 	// ErrDenied is something the user may not do there, like writing as a viewer.
 	ErrDenied = errors.New("not permitted")
-	// ErrExists is a path that is taken where nothing is to be overwritten.
+	// ErrExists is a path that is taken where nothing is to be overwritten, or a share there is
+	// already.
 	ErrExists = errors.New("already there")
 	// ErrNoPreview is a file OpenCloud renders no preview of.
 	ErrNoPreview = errors.New("no preview")

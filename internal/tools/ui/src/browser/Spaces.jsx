@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import Quota from "@/shared/Quota";
 import SpaceImage from "@/shared/SpaceImage";
 import { kind, quota } from "@/shared/space";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
 
 // the personal space first, then the project spaces by name with the disabled ones last, then the rest
 const rank = (s) => (s.type === "personal" ? 0 : s.type === "project" ? (s.disabled ? 2 : 1) : 3);

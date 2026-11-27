@@ -110,6 +110,28 @@ export default function Browser() {
     }
   };
 
+  // accept_share, decline_share and hide_share give the share as it is after, which takes its row
+  const alter = async (name, args) => {
+    setFailed("");
+    setBusy(true);
+    try {
+      const r = await app.callServerTool({ name, arguments: args });
+      if (r.isError || !r.structuredContent?.id) {
+        setFailed(r.content?.find((c) => c.type === "text")?.text ?? "OpenCloud gave nothing to show.");
+        return;
+      }
+      const after = r.structuredContent;
+      setOpened((o) => {
+        const now = o ?? result;
+        return { ...now, shares: now.shares.map((s) => (s.id === after.id ? after : s)) };
+      });
+    } catch (e) {
+      setFailed(`OpenCloud could not be reached: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // each is what a click calls, or undefined when it opens nothing, which leaves the click disabled
   const nav = {
     spaces: () => (inPlace ? () => call("list_spaces", {}) : undefined),
@@ -117,6 +139,7 @@ export default function Browser() {
     folder: (space, path) => (inPlace ? () => call("list_folder", { space, path }) : undefined),
     link: (url) => (url ? () => app.openLink({ url }) : undefined),
     app: (space, path) => (inPlace ? () => launch(space, path) : undefined),
+    share: (tool, args) => (inPlace ? () => alter(tool, args) : undefined),
   };
 
   const page = shown && pageOf(shown);
@@ -163,7 +186,7 @@ export default function Browser() {
           {page === "folder" && <Folder folder={shown} nav={nav} />}
           {page === "hits" && <Hits found={shown} nav={nav} />}
           {page === "trash" && <Trash trash={shown} />}
-          {page === "received" && <Received shares={shown.shares} />}
+          {page === "received" && <Received shares={shown.shares} nav={nav} />}
           {page === "outgoing" && <Outgoing shared={shown.shared} nav={nav} />}
         </CardContent>
       </Card>

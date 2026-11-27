@@ -18,6 +18,9 @@ import (
 func (t *tools) fileTools(s *mcp.Server) {
 	t.addBrowser(s)
 
+	doc := t.view(documentView)
+	s.AddResource(doc, readView(doc))
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_folder",
 		Title:       "List a folder",
@@ -30,16 +33,18 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
-			"A document past 100000 characters is cut, a markdown one with its outline for read_section.",
+			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + inDocumentView,
 		Annotations: readOnly("Read a file"),
+		Meta:        withView(documentView),
 	}, t.readFile)
 
 	add(t, s, &mcp.Tool{
 		Name:  "read_section",
 		Title: "Read a section of a document",
 		Description: "Read one section of a markdown document by its heading, with everything under it down to the next heading " +
-			"of its level. The exact heading wins, else the first that contains the words.",
+			"of its level. The exact heading wins, else the first that contains the words." + inDocumentView,
 		Annotations: readOnly("Read a section of a document"),
+		Meta:        withView(documentView),
 	}, t.readSection)
 
 	add(t, s, &mcp.Tool{
@@ -219,13 +224,26 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 	return text(b.String()), listing{Space: sp, Path: dir, Entries: entries}, nil
 }
 
-func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, any, error) {
-	body, err := t.read(ctx, req, in.Space, in.Path)
+// reading is a document as the document view shows it: its text as cut for the model, without the
+// outline the model gets beside it
+type reading struct {
+	Space    opencloud.Space `json:"space"`
+	Path     string          `json:"path"`
+	MIMEType string          `json:"mimeType,omitempty"`
+	Text     string          `json:"text"`
+	Link     string          `json:"link,omitempty"`
+}
+
+func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, reading, error) {
+	r, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	return text(asRead(body)), nil, nil
+	out := text(asRead(r.Text))
+	r.Text = clip(r.Text)
+
+	return out, r, nil
 }
 
 // asRead is a document's text as a read gives it: cut past maxText, a cut markdown document
@@ -239,23 +257,25 @@ func asRead(body string) string {
 	return cut
 }
 
-func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
-	body, err := t.read(ctx, req, in.Space, in.Path)
+func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, reading, error) {
+	r, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	section, ok := document.Section(body, in.Heading)
+	section, ok := document.Section(r.Text, in.Heading)
 	if !ok {
-		outline := document.Outline(body)
+		outline := document.Outline(r.Text)
 		if len(outline) == 0 {
-			return nil, nil, fmt.Errorf("%s has no headings; read it whole with read_file", in.Path)
+			return nil, reading{}, fmt.Errorf("%s has no headings; read it whole with read_file", in.Path)
 		}
 
-		return nil, nil, fmt.Errorf("%s has no heading %q; its headings are: %s", in.Path, in.Heading, strings.Join(outline, "; "))
+		return nil, reading{}, fmt.Errorf("%s has no heading %q; its headings are: %s", in.Path, in.Heading, strings.Join(outline, "; "))
 	}
 
-	return text(clip(section)), nil, nil
+	r.Text = clip(section)
+
+	return text(r.Text), r, nil
 }
 
 func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, any, error) {
@@ -511,30 +531,36 @@ func (t *tools) at(ctx context.Context, req *mcp.CallToolRequest, space, p strin
 }
 
 // read is a file of the space as text.
-func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (string, error) {
+func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (reading, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
 	sp, err := c.Space(ctx, space)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
 	b, err := c.Read(ctx, sp, p)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return "", fmt.Errorf("%s is not a text file or PDF", p)
+		return reading{}, fmt.Errorf("%s is not a text file or PDF", p)
 	} else if err != nil {
-		return "", fmt.Errorf("%s cannot be read as text: %w", p, err)
+		return reading{}, fmt.Errorf("%s cannot be read as text: %w", p, err)
 	}
 
-	return body, nil
+	// the view's type and link; the content alone says neither
+	it, err := c.Item(ctx, sp, p)
+	if err != nil {
+		return reading{}, err
+	}
+
+	return reading{Space: sp, Path: it.Path, MIMEType: it.MIMEType, Text: body, Link: it.Link}, nil
 }
 
 // clip cuts s past maxText characters, saying so.

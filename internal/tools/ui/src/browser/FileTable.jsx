@@ -93,7 +93,7 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
 }
 
 // the actions of a row behind a button, or nothing when no action can be taken
-function RowMenu({ name, actions }) {
+export function RowMenu({ name, actions }) {
   if (!actions.length) {
     return null;
   }

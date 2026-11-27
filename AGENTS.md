@@ -60,8 +60,8 @@ The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they m
   vite-plugin-singlefile into `ui/dist/<name>.html`, which `go:embed` takes. The build is
   gitignored, so every Go task depends on `ui`.
 - `src/shared` holds what views share and is no view: `useView` (host, result, theme, font),
-  `ViewFrame` (waiting and error), `space.js`, `Quota` and `SpaceImage` (a space's kind, quota and
-  picture). A view fetches nothing, so a space's own image shows nothing there.
+  `ViewFrame` (waiting and error), `Nothing` (an empty list), `space.js`, `Quota` and `SpaceImage`
+  (a space's kind, quota and picture). A view fetches nothing, so a space's own image shows nothing there.
 - What lists spaces, folders or files goes into the one view `browser`, its pages in
   `src/browser`: LibreChat shows one view at a time, so a second view of the same kind would make
   the model open several. A new tool of that kind adds a page and its shape to `pageOf` in

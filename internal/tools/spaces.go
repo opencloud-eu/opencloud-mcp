@@ -12,6 +12,7 @@ import (
 
 func (t *tools) spaceTools(s *mcp.Server) {
 	t.addBrowser(s)
+	t.addShares(s)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_spaces",
@@ -68,29 +69,33 @@ func (t *tools) spaceTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "list_space_members",
 		Title:       "List the members of a space",
-		Description: "List who has access to a space, each with their role and the id of the permission, and its links.",
+		Description: "List who has access to a space, each with their role and the id of the permission, and its links." + inView,
 		Annotations: readOnly("List the members of a space"),
+		Meta:        withView(sharesView),
 	}, t.listSpaceMembers)
 
 	add(t, s, &mcp.Tool{
 		Name:        "add_space_member",
 		Title:       "Add a member to a space",
-		Description: "Give a user or group access to a project space with a role.",
+		Description: "Give a user or group access to a project space with a role." + inView,
 		Annotations: adds("Add a member to a space"),
+		Meta:        withView(sharesView),
 	}, t.addSpaceMember)
 
 	add(t, s, &mcp.Tool{
 		Name:        "update_space_member",
 		Title:       "Update a member of a space",
-		Description: "Change the role or expiry of a member of a project space.",
+		Description: "Change the role or expiry of a member of a project space." + inView,
 		Annotations: idempotent(changes("Update a member of a space")),
+		Meta:        withView(sharesView),
 	}, t.updateSpaceMember)
 
 	add(t, s, &mcp.Tool{
 		Name:        "remove_space_member",
 		Title:       "Remove a member from a space",
-		Description: "Take a member's access to a project space away.",
+		Description: "Take a member's access to a project space away." + inView,
 		Annotations: idempotent(changes("Remove a member from a space")),
+		Meta:        withView(sharesView),
 	}, t.removeSpaceMember)
 }
 
@@ -306,47 +311,47 @@ func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in sp
 	return text(fmt.Sprintf("The space %s is deleted for good.", sp.Name)), nil, nil
 }
 
-func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.Permissions, error) {
+func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return nil, access{}, err
 	}
 
-	perms, err := c.Permissions(ctx, sp, "")
+	a, err := accessOf(ctx, c, sp, "")
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return nil, access{}, err
 	}
 
-	return text(permissions(perms, "The space has no members and no links.")), perms, nil
+	return text(permissions(a.Grants, a.Roles, "The space has no members and no links.")), a, nil
 }
 
-func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in member) (*mcp.CallToolResult, granted, error) {
+func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in member) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, granted{}, err
+		return nil, access{}, err
 	}
 
 	return t.invite(ctx, c, sp, "", []string{in.Recipient}, in.Role, in.Expires)
 }
 
-func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in membership) (*mcp.CallToolResult, opencloud.Grant, error) {
+func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in membership) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
 	return t.update(ctx, c, sp, "", in.Permission, in.Role, "", "", in.Expires)
 }
 
-func (t *tools) removeSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in revocation) (*mcp.CallToolResult, any, error) {
+func (t *tools) removeSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in revocation) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
 	if err := c.RemovePermission(ctx, sp, "", in.Permission); err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("Removed %s from %s.", in.Permission, sp.Name)), nil, nil
+	return t.shown(ctx, c, sp, "", text(fmt.Sprintf("Removed %s from %s.", in.Permission, sp.Name)))
 }

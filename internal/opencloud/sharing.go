@@ -3,6 +3,7 @@ package opencloud
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -153,6 +154,10 @@ func (c *Client) Share(ctx context.Context, sp Space, p string, to []Person, rol
 	}
 
 	if _, err := c.graphDo(ctx, http.MethodPost, at+"/invite", invite, &page); err != nil {
+		if errors.Is(err, ErrExists) {
+			return nil, shared(sp, p, to, err)
+		}
+
 		return nil, graphFail("sharing "+where(sp, p), err)
 	}
 
@@ -162,6 +167,17 @@ func (c *Client) Share(ctx context.Context, sp Space, p string, to []Person, rol
 	}
 
 	return out, nil
+}
+
+// shared is OpenCloud's 409 for a recipient the item is shared with already, a message of internal
+// ids naming the grantee's id, as a sentence naming the recipient
+func shared(sp Space, p string, to []Person, err error) error {
+	who := "one of them"
+	if i := slices.IndexFunc(to, func(x Person) bool { return strings.Contains(err.Error(), x.ID) }); i >= 0 {
+		who = to[i].Name
+	}
+
+	return fail(ErrExists, "%s is shared with %s already; update_permission changes that share", where(sp, p), who)
 }
 
 // CreateLink makes a link of the kind to the file or folder p of the space, to the space itself

@@ -125,7 +125,8 @@ func instructions(views, searches bool) string {
 	out := "If your client shows MCP Apps, a tool whose description says so shows its result to the user in a " +
 		"view, so the user sees every item already: answer in a sentence or two on what stands out instead of " +
 		"listing the items again, and keep the result for what follows. Every call opens a view of its own, so " +
-		"answer a request with one such call where one does it."
+		"answer a request with one such call where one does it. A document read into a view is there for the " +
+		"user to read: answer what was asked of it instead of repeating its text."
 	if searches {
 		out += " For every file of a space, or of a folder and below, call search once with the space, the " +
 			"folder and type file instead of walking list_folder folder by folder."

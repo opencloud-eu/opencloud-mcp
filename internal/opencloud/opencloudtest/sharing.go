@@ -389,6 +389,13 @@ func (c *Cloud) invite(w http.ResponseWriter, s *space, item, on string, body ma
 			return
 		}
 
+		// OpenCloud names the grantee by its internal ids
+		if slices.ContainsFunc(c.grants, func(g *grant) bool { return g.item == item && g.to == to }) {
+			graphError(w, http.StatusConflict, "error creating share: error: already exists: grantee:{opaque_id:\""+id+"\"}")
+
+			return
+		}
+
 		c.keys++
 		g := &grant{id: fmt.Sprintf("share-%d", c.keys), item: item, owner: s.owner, to: to, role: ro, accepted: map[string]bool{}, hidden: map[string]bool{}}
 		g.expires = expiry(body)

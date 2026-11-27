@@ -2,7 +2,7 @@
 import { SearchXIcon } from "lucide-react";
 import FileTable, { Name, Where } from "./FileTable";
 import { actions, dir, icon, marks } from "./files";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
 
 export default function Hits({ found, nav }) {
   if (!found.hits?.length) {

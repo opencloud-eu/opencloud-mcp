@@ -189,9 +189,9 @@ LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CS
 `resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
 the CSP names.
 
-The tools with a view share one, `ui://opencloud/browser`, as a host such as LibreChat shows one
-view at a time. The view tells the tools' results apart by their shape and starts each under a
-breadcrumb from Spaces:
+The tools that list spaces, folders or files share one view, `ui://opencloud/browser`, as a host
+such as LibreChat shows one view at a time. The view tells the tools' results apart by their shape
+and starts each under a breadcrumb from Spaces:
 
 | Tool                       | What it shows                                                                                           |
 | -------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -203,20 +203,40 @@ breadcrumb from Spaces:
 | `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
 | `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
 
+`read_file` and `read_section` show the text in `ui://opencloud/document`: markdown rendered with
+GitHub's tables, strikethrough and task lists, other text as written, under the file's name, space
+and folder, with a button that opens it in OpenCloud. The view gets the text as the model does, cut
+at the same length, without the outline; a link in the markdown opens through the host, an image
+shows its words.
+
+`list_permissions` and `list_space_members` show who has access in `ui://opencloud/shares`, under
+the name of the file, folder or space and a button that opens it in OpenCloud: people and groups
+with their roles, then the links with their kind, a lock for a password, and their address with a
+button that copies it. Each shows its expiry. The view asks for `clipboardWrite` in its
+`_meta.ui.permissions`; where the host's frame refuses the clipboard anyway, the button goes and the
+address stays to select. `share_item`, `create_link`, `update_permission`, `set_link_password`,
+`remove_permission` and the tools that add, update or remove a space member show their result there
+too: all shares and links of the item read again after the change, with the ones it made or changed
+marked by their ids in `changed`. A password never comes back, a link only says it has one.
+
 A view is one page with its script and style inline and fetches nothing: the host loads it in a
 sandboxed frame, and everything it shows comes through the host from the tool's result. When the
 host offers `serverTools`, a click moves within the view by calling the tools through the host: a
 tile opens its space with `get_space`, the breadcrumb, a folder or a hit's folder opens with
 `list_folder`, and Spaces with `list_spaces`. Otherwise a click opens OpenCloud, and a file always
 does. A row of a folder or of hits has a menu: Open in OpenCloud, and for a file, when the host
-offers `serverTools`, Open in app, which follows the link `open_in_app` gives. Views are React components with shadcn/ui on the official ext-apps SDK, in OpenCloud's light
+offers `serverTools`, Open in app, which follows the link `open_in_app` gives. A row of what others
+share has one when the host offers `serverTools`: Accept or Decline, and Hide or Show, by
+`accept_share`, `decline_share` and `hide_share`, and the row takes the share as the tool gives it
+after. Views are React components with shadcn/ui on the official ext-apps SDK, in OpenCloud's light
 or dark colors as the host's theme says and in the host's font; `mise run ui` builds them, see
 [Install](../README.md#install).
 
 A host shows the view to the user, but hands the model only the result's text, and the model
-lists it again below the view. The server's instructions and the descriptions of these tools both
-tell it not to, and point to a single `search` with the space, the folder and `type` file for every
-file below a folder instead of a `list_folder` per folder, as every call opens a view of its own.
+lists it again below the view, a document read too. The server's instructions and the descriptions
+of these tools both tell it not to, and point to a single `search` with the space, the folder and
+`type` file for every file below a folder instead of a `list_folder` per folder, as every call opens
+a view of its own.
 Both, as a host may pass either: LibreChat fetches a server's instructions only when it connects at
 its start, which it cannot for a server behind OAuth; the demo gives it their text as
 `serverInstructions` instead. LibreChat v0.8.9 asks the user before every tool a view calls and

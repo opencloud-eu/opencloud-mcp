@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Name, Where } from "./FileTable";
 import { date } from "./files";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
 
 // a share in a few words: whom and the role, or the link's kind; and until when
 const Grant = ({ grant }) => {

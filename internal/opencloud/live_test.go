@@ -697,6 +697,11 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Fatalf("the share %+v %v", shared, err)
 	}
 
+	if _, err := c.Share(t.Context(), personal, name, []Person{them.Person}, "can view", time.Time{}); !errors.Is(err, ErrExists) ||
+		!strings.Contains(err.Error(), "shared with "+them.Name+" already") {
+		t.Errorf("a second share with the same person: %v", err)
+	}
+
 	if _, err := c.CreateLink(t.Context(), personal, name, "view", "", "", time.Time{}); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Errorf("a link without the password OpenCloud enforces: %v", err)
 	}

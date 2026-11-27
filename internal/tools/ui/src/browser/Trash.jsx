@@ -2,7 +2,7 @@
 import { Trash2Icon } from "lucide-react";
 import FileTable, { Name, Where } from "./FileTable";
 import { icon } from "./files";
-import Nothing from "./Nothing";
+import Nothing from "@/shared/Nothing";
 
 const deleted = { key: "deleted", label: "Deleted" };
 

@@ -14,6 +14,7 @@ import (
 
 func (t *tools) sharingTools(s *mcp.Server) {
 	t.addBrowser(s)
+	t.addShares(s)
 
 	add(t, s, &mcp.Tool{
 		Name:  "list_share_roles",
@@ -27,44 +28,50 @@ func (t *tools) sharingTools(s *mcp.Server) {
 		Name:  "list_permissions",
 		Title: "List the shares of a file or folder",
 		Description: "List who a file or folder is shared with and its links, each with its role and permission id, and the roles " +
-			"it can still be shared with.",
+			"it can still be shared with." + inView,
 		Annotations: readOnly("List the shares of a file or folder"),
+		Meta:        withView(sharesView),
 	}, t.listPermissions)
 
 	add(t, s, &mcp.Tool{
 		Name:        "share_item",
 		Title:       "Share a file or folder",
-		Description: "Share a file or folder with users or groups, with a role and an expiry.",
+		Description: "Share a file or folder with users or groups, with a role and an expiry." + inView,
 		Annotations: adds("Share a file or folder"),
+		Meta:        withView(sharesView),
 	}, t.shareItem)
 
 	add(t, s, &mcp.Tool{
 		Name:  "create_link",
 		Title: "Create a public link",
 		Description: "Create a public link to a file, a folder or a whole space, with its kind of access, a password and an expiry; " +
-			"or an internal link, which only works for those who have access already.",
+			"or an internal link, which only works for those who have access already." + inView,
 		Annotations: adds("Create a public link"),
+		Meta:        withView(sharesView),
 	}, t.createLink)
 
 	add(t, s, &mcp.Tool{
 		Name:        "update_permission",
 		Title:       "Update a share or link",
-		Description: "Change the role, expiry or kind of access of a share or link.",
+		Description: "Change the role, expiry or kind of access of a share or link." + inView,
 		Annotations: idempotent(changes("Update a share or link")),
+		Meta:        withView(sharesView),
 	}, t.updatePermission)
 
 	add(t, s, &mcp.Tool{
 		Name:        "set_link_password",
 		Title:       "Set the password of a link",
-		Description: "Set or change the password of a link.",
+		Description: "Set or change the password of a link." + inView,
 		Annotations: idempotent(changes("Set the password of a link")),
+		Meta:        withView(sharesView),
 	}, t.setLinkPassword)
 
 	add(t, s, &mcp.Tool{
 		Name:        "remove_permission",
 		Title:       "Remove a share or link",
-		Description: "Stop sharing a file or folder with someone, or delete a link.",
+		Description: "Stop sharing a file or folder with someone, or delete a link." + inView,
 		Annotations: idempotent(changes("Remove a share or link")),
+		Meta:        withView(sharesView),
 	}, t.removePermission)
 
 	add(t, s, &mcp.Tool{
@@ -167,16 +174,25 @@ type (
 		Roles []opencloud.Role `json:"roles"`
 	}
 
-	granted struct {
-		Grants []opencloud.Grant `json:"grants"`
-	}
-
 	received struct {
 		Shares []opencloud.Received `json:"shares"`
 	}
 
 	outgoings struct {
 		Shared []opencloud.Outgoing `json:"shared"`
+	}
+
+	// access is a file, folder or space with its shares and links, as the shares view shows it; an
+	// empty path is the space itself
+	access struct {
+		Space  opencloud.Space   `json:"space"`
+		Path   string            `json:"path,omitempty"`
+		Folder bool              `json:"folder,omitempty"`
+		Link   string            `json:"link,omitempty"`
+		Grants []opencloud.Grant `json:"grants"`
+		Roles  []opencloud.Role  `json:"roles"`
+		// Changed are the ids of the shares and links a change made or changed, for the view to mark
+		Changed []string `json:"changed,omitempty"`
 	}
 )
 
@@ -200,35 +216,66 @@ func (t *tools) listShareRoles(ctx context.Context, req *mcp.CallToolRequest, _ 
 	return text(b.String()), roles{Roles: all}, nil
 }
 
-func (t *tools) listPermissions(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, opencloud.Permissions, error) {
+func (t *tools) listPermissions(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, access, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return nil, access{}, err
 	}
 
+	a, err := accessOf(ctx, c, sp, p)
+	if err != nil {
+		return nil, access{}, err
+	}
+
+	return text(permissions(a.Grants, a.Roles, "It is shared with nobody and has no links.")), a, nil
+}
+
+// accessOf is the file or folder p of the space, or the space itself, with its shares and links.
+func accessOf(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (access, error) {
 	perms, err := c.Permissions(ctx, sp, p)
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return access{}, err
 	}
 
-	return text(permissions(perms, "It is shared with nobody and has no links.")), perms, nil
+	// the view's name, kind and link; the permissions say none of them
+	it, err := c.Item(ctx, sp, p)
+	if err != nil {
+		return access{}, err
+	}
+
+	return access{Space: sp, Path: it.Path, Folder: it.Folder, Link: it.Link, Grants: perms.Grants, Roles: perms.Roles}, nil
+}
+
+// shown is res of a change with what the shares view shows after it: all shares and links of the
+// item read again, the changed ones marked.
+func (t *tools) shown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string, res *mcp.CallToolResult, changed ...string) (*mcp.CallToolResult, access, error) {
+	a, err := accessOf(ctx, c, sp, p)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the shares after a change", "space", sp.ID, "path", p, "err", err)
+		a = access{Space: sp, Path: p}
+	}
+
+	a.Changed = changed
+
+	return res, a, nil
 }
 
 // permissions are the shares and links and the roles at hand in lines a model reads, or none.
-func permissions(perms opencloud.Permissions, none string) string {
+func permissions(grants []opencloud.Grant, roles []opencloud.Role, none string) string {
 	var b strings.Builder
 
-	for _, g := range perms.Grants {
+	for _, g := range grants {
 		b.WriteString(grantLine(g) + "\n")
 	}
 
-	if len(perms.Grants) == 0 {
+	if len(grants) == 0 {
 		b.WriteString(none + "\n")
 	}
 
-	if len(perms.Roles) > 0 {
-		names := make([]string, len(perms.Roles))
-		for i, r := range perms.Roles {
+	if len(roles) > 0 {
+		names := make([]string, len(roles))
+		for i, r := range roles {
 			names[i] = r.Name
 		}
 
@@ -273,24 +320,24 @@ func grantLine(g opencloud.Grant) string {
 	return b.String()
 }
 
-func (t *tools) shareItem(ctx context.Context, req *mcp.CallToolRequest, in invitation) (*mcp.CallToolResult, granted, error) {
+func (t *tools) shareItem(ctx context.Context, req *mcp.CallToolRequest, in invitation) (*mcp.CallToolResult, access, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, granted{}, err
+		return nil, access{}, err
 	}
 
 	if p == "" {
-		return nil, granted{}, fmt.Errorf("name a file or folder of %s to share; add_space_member gives access to the whole space", sp.Name)
+		return nil, access{}, fmt.Errorf("name a file or folder of %s to share; add_space_member gives access to the whole space", sp.Name)
 	}
 
 	return t.invite(ctx, c, sp, p, in.Recipients, in.Role, in.Expires)
 }
 
 // invite shares the file or folder p of the space, or the space itself when p is empty.
-func (t *tools) invite(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string, recipients []string, role, expires string) (*mcp.CallToolResult, granted, error) {
+func (t *tools) invite(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string, recipients []string, role, expires string) (*mcp.CallToolResult, access, error) {
 	until, err := moment(expires)
 	if err != nil {
-		return nil, granted{}, err
+		return nil, access{}, err
 	}
 
 	to := make([]opencloud.Person, 0, len(recipients))
@@ -298,7 +345,7 @@ func (t *tools) invite(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 	for _, ref := range recipients {
 		person, err := c.Recipient(ctx, ref)
 		if err != nil {
-			return nil, granted{}, err
+			return nil, access{}, err
 		}
 
 		to = append(to, person)
@@ -306,7 +353,7 @@ func (t *tools) invite(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 
 	grants, err := c.Share(ctx, sp, p, to, role, until)
 	if err != nil {
-		return nil, granted{}, err
+		return nil, access{}, err
 	}
 
 	var b strings.Builder
@@ -317,32 +364,37 @@ func (t *tools) invite(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 		b.WriteString(grantLine(g) + "\n")
 	}
 
-	return text(b.String()), granted{Grants: grants}, nil
+	ids := make([]string, 0, len(grants))
+	for _, g := range grants {
+		ids = append(ids, g.ID)
+	}
+
+	return t.shown(ctx, c, sp, p, text(b.String()), ids...)
 }
 
-func (t *tools) createLink(ctx context.Context, req *mcp.CallToolRequest, in link) (*mcp.CallToolResult, opencloud.Grant, error) {
+func (t *tools) createLink(ctx context.Context, req *mcp.CallToolRequest, in link) (*mcp.CallToolResult, access, error) {
 	until, err := moment(in.Expires)
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
 	g, err := c.CreateLink(ctx, sp, p, in.Type, in.Password, in.Name, until)
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("Made %s to %s.", grantLine(g), where(sp, p))), g, nil
+	return t.shown(ctx, c, sp, p, text(fmt.Sprintf("Made %s to %s.", grantLine(g), where(sp, p))), g.ID)
 }
 
-func (t *tools) updatePermission(ctx context.Context, req *mcp.CallToolRequest, in grant) (*mcp.CallToolResult, opencloud.Grant, error) {
+func (t *tools) updatePermission(ctx context.Context, req *mcp.CallToolRequest, in grant) (*mcp.CallToolResult, access, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
 	return t.update(ctx, c, sp, p, in.Permission, in.Role, in.Type, in.Name, in.Expires)
@@ -350,7 +402,7 @@ func (t *tools) updatePermission(ctx context.Context, req *mcp.CallToolRequest, 
 
 // update changes a share or link of the file or folder p of the space, or of the space itself;
 // a value left empty stays as it is.
-func (t *tools) update(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p, id, role, kind, name, expires string) (*mcp.CallToolResult, opencloud.Grant, error) {
+func (t *tools) update(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p, id, role, kind, name, expires string) (*mcp.CallToolResult, access, error) {
 	var ch opencloud.Change
 
 	for _, f := range []struct {
@@ -368,7 +420,7 @@ func (t *tools) update(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 		if !strings.EqualFold(expires, "never") {
 			var err error
 			if until, err = moment(expires); err != nil {
-				return nil, opencloud.Grant{}, err
+				return nil, access{}, err
 			}
 		}
 
@@ -377,36 +429,38 @@ func (t *tools) update(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 
 	g, err := c.UpdatePermission(ctx, sp, p, id, ch)
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("Changed: %s, of %s.", grantLine(g), where(sp, p))), g, nil
+	return t.shown(ctx, c, sp, p, text(fmt.Sprintf("Changed: %s, of %s.", grantLine(g), where(sp, p))), g.ID)
 }
 
-func (t *tools) setLinkPassword(ctx context.Context, req *mcp.CallToolRequest, in password) (*mcp.CallToolResult, any, error) {
+func (t *tools) setLinkPassword(ctx context.Context, req *mcp.CallToolRequest, in password) (*mcp.CallToolResult, access, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
 	if err := c.SetLinkPassword(ctx, sp, p, in.Permission, in.Password); err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("The link %s of %s has the new password.", in.Permission, where(sp, p))), nil, nil
+	// the view marks the link and shows its lock, never the password
+	return t.shown(ctx, c, sp, p, text(fmt.Sprintf("The link %s of %s has the new password.", in.Permission, where(sp, p))),
+		strings.TrimSpace(in.Permission))
 }
 
-func (t *tools) removePermission(ctx context.Context, req *mcp.CallToolRequest, in permission) (*mcp.CallToolResult, any, error) {
+func (t *tools) removePermission(ctx context.Context, req *mcp.CallToolRequest, in permission) (*mcp.CallToolResult, access, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
 	if err := c.RemovePermission(ctx, sp, p, in.Permission); err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("Removed %s of %s.", in.Permission, where(sp, p))), nil, nil
+	return t.shown(ctx, c, sp, p, text(fmt.Sprintf("Removed %s of %s.", in.Permission, where(sp, p))))
 }
 
 func (t *tools) listSharedWithMe(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, received, error) {
