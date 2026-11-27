@@ -22,7 +22,7 @@ host that speaks MCP Apps shows some results in [views](docs/tools.md#views).
 
 ## Install
 
-Tested with OpenCloud 9.0.0. Earlier versions are not supported; later ones should work but are
+Tested with OpenCloud 9.2.0. Earlier versions are not supported; later ones should work but are
 not checked.
 
 From source, with [mise](https://mise.jdx.dev) providing Go, Node and the linter:

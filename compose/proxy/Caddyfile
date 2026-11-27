@@ -7,6 +7,14 @@ http://localhost {
 	reverse_proxy chat:9203
 }
 
+# LibreChat's MCP Apps sandbox, on an origin of its own that serves nothing else of LibreChat
+http://sandbox.localhost {
+	handle /api/mcp/sandbox* {
+		reverse_proxy chat:9203
+	}
+	respond 404
+}
+
 http://cloud.localhost {
 	# OpenCloud redirects every request forwarded from plain http to https
 	reverse_proxy opencloud:9200 {

@@ -1,5 +1,5 @@
 # mise run image: it builds the views (mise run ui) that the build below embeds from the context
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.4
 
 FROM golang:${GO_VERSION}-alpine AS build
 

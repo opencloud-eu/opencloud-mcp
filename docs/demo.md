@@ -12,7 +12,8 @@ Every password is `demo`. Plain HTTP with public secrets: local use only.
 3. Open http://localhost and sign in as `alice@example.com` / `demo`. A new chat starts with the
    model spec OpenCloud, which has the MCP server opencloud selected; on its first use, sign in at
    Rauthy with the same `alice@example.com` / `demo`. Another model of the API needs opencloud
-   picked in the chat's MCP menu.
+   picked in the chat's MCP menu. A tool with a [view](tools.md#views), such as `get_space`,
+   leaves an **Open app** button below the answer.
 
 | Address                     | What        | Sign in                                                |
 | --------------------------- | ----------- | ------------------------------------------------------ |
@@ -21,6 +22,7 @@ Every password is `demo`. Plain HTTP with public secrets: local use only.
 | http://id.localhost/auth/v1 | Rauthy      | `admin@localhost`, `demo`                              |
 | http://mcp.localhost/mcp    | this server | through LibreChat, or `mise run demo:tokens`           |
 | http://collabora.localhost  | Collabora   | through OpenCloud                                      |
+| http://sandbox.localhost    | the views   | none, LibreChat frames them                            |
 
 A [Caddy](https://caddyserver.com) proxy on `127.0.0.1:80` serves all of them, so port 80 must be
 free. Open each address exactly as written: OpenCloud's web UI loads its config from
@@ -54,10 +56,26 @@ itself at Rauthy through the server's protected resource metadata.
 
 alice and bob each get an app token valid for a hundred years, made once and kept in a volume;
 `mise run demo:tokens` prints them as two `export` lines, alice as `OPENCLOUD_USER` and
-bob as `OPENCLOUD_PEER_USER`, ready for basic auth, stdio or the live test. Both share the project space Handbook, alice as its
-manager and bob as a viewer, with `guides/onboarding.md` in it. alice is a space admin, who may
-create project spaces, and bob is in the group Support. OpenCloud's `admin` sets it up on the
-first start.
+bob as `OPENCLOUD_PEER_USER`, ready for basic auth, stdio or the live test. carol and dave sign in
+too, with the same password `demo`, so they can be shared with.
+
+OpenCloud's `admin` seeds the rest on the first start, from the files in `compose/opencloud/seed/`,
+a folder per space:
+
+| Space        | Members                                                     | Shows                                                               |
+| ------------ | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Handbook     | alice manages, bob views                                    | guides and policies, tags, full-text search                         |
+| Engineering  | carol manages, the group Engineering edits, bob views       | ADRs tagged by status, `releases/checklist.md` with four versions   |
+| Marketing    | bob manages, alice edits                                    | images, a CSV, tags, a public link to `assets/`, password `Demo-Pass-2026!` |
+| Finance      | dave manages, alice views                                   | tagged invoices, a quota 92% full                                   |
+| Archive 2025 | alice manages                                               | a disabled space                                                    |
+
+Every project space has a readme and an image. alice is a space admin, who may create project
+spaces; bob is in the group Support, alice and carol in Engineering. alice's personal space has
+notes, a to-do list, `trip-lisbon/` shared with bob, `old-draft.md` in the trash, and her
+favorites `todo.md` and Handbook's `guides/onboarding.md`. A space that is there already is left
+as it is; `mise run demo:reset` starts the seed over, and is needed for new users, as Rauthy takes
+its users only on its first start.
 
 To work on the server itself, run only OpenCloud and its provider, and the server from source on
 port 9202:
