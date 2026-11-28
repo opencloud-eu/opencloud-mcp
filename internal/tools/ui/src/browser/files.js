@@ -1,4 +1,4 @@
-// how the browser puts a file into words: its name, folder, icon, date, the search's marks and
+// how the browser puts a file into words: its name, folder, icon, the search's marks and
 // what its menu does
 import {
   AppWindowIcon,
@@ -37,9 +37,6 @@ export const actions = (e, space, nav) => [
 ];
 
 export const icon = (e) => (e.folder ? FolderIcon : (icons.find(([t]) => t.test(e.mimeType ?? ""))?.[1] ?? FileIcon));
-
-export const date = (iso) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
 
 // the search's highlights as text and marked parts: OpenCloud keeps its <mark> tags and escapes
 // everything else, so a part is unescaped into text and nothing of a file's content becomes markup

@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { bytes } from "@/shared/space";
-import { base, date, dir } from "./files";
+import { date } from "@/shared/format";
+import { base, dir } from "./files";
 
 // the columns, with when as the date's: modified, or deleted in the trash
 const columnsOf = (when) => [

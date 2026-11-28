@@ -8,24 +8,12 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { initials, itemName, itemPlace } from "@/shared/format";
 import Nothing from "@/shared/Nothing";
 import ViewFrame from "@/shared/ViewFrame";
 import { useView } from "@/shared/view";
 
-// the item's name, and the space and folder it is in; an empty path is the space itself
-const name = (r) => (r.path ? r.path.slice(r.path.lastIndexOf("/") + 1) : r.space?.name);
-const where = (r) =>
-  r.path ? [r.space?.name, r.path.slice(0, Math.max(0, r.path.lastIndexOf("/")))].filter(Boolean).join(" / ") : "Space";
-
 const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
-
-const initials = (n) =>
-  (n ?? "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join("");
 
 // a row a change made or changed stands out from the rest
 const row = (changed) => cn("flex items-center gap-3 py-2", changed && "-mx-2 rounded-md bg-primary/10 px-2");
@@ -109,8 +97,8 @@ export default function Shares() {
         <Card>
           <CardHeader className="flex items-center justify-between gap-2">
             <div className="grid min-w-0">
-              <span className="truncate font-semibold">{name(result)}</span>
-              <span className="truncate text-xs text-muted-foreground">{where(result)}</span>
+              <span className="truncate font-semibold">{itemName(result)}</span>
+              <span className="truncate text-xs text-muted-foreground">{itemPlace(result)}</span>
             </div>
             {result.link && (
               <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: result.link })}>

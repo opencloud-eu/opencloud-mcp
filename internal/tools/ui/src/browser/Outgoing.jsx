@@ -4,7 +4,7 @@ import { FileIcon, FolderIcon, LinkIcon, LockIcon, Share2Icon } from "lucide-rea
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Name, Where } from "./FileTable";
-import { date } from "./files";
+import { date } from "@/shared/format";
 import Nothing from "@/shared/Nothing";
 
 // a share in a few words: whom and the role, or the link's kind; and until when

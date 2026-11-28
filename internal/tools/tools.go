@@ -58,7 +58,7 @@ var toolsets = []struct {
 	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}, true},
 	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, false},
 	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, true},
-	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, false},
+	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, true},
 	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, false},
 }
 

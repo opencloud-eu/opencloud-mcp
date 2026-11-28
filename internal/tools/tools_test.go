@@ -993,6 +993,92 @@ func TestADocumentIsShownInItsView(t *testing.T) {
 	}
 }
 
+func TestTheHistoryIsShownInItsView(t *testing.T) {
+	alice, bob, _ := connectBoth(t)
+
+	tools, err := alice.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tool := range []string{"list_versions", "read_version", "list_activities", "list_notifications", "dismiss_notifications"} {
+		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != "ui://opencloud/history" || !strings.HasSuffix(tools.Tools[i].Description, inView) {
+			t.Errorf("%s names no view or lets the model list the history again: %v %q", tool, tools.Tools[i].Meta, tools.Tools[i].Description)
+		}
+	}
+
+	for _, content := range []string{"first", "second"} {
+		if out, isErr := call(t, alice, "write_file", map[string]any{"space": "Docs", "path": "guides/install.md", "content": content}); isErr {
+			t.Fatal(out)
+		}
+	}
+
+	// the view gets what it is and where, the file as it is now, and the versions as the model does
+	got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_versions", Arguments: map[string]any{"space": "Docs", "path": "guides/install.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, _ := got.StructuredContent.(map[string]any)
+	space, _ := v["space"].(map[string]any)
+	current, _ := v["current"].(map[string]any)
+	versions, _ := v["versions"].([]any)
+
+	if got.IsError || v["path"] != "guides/install.md" || space["name"] != "Docs" || len(versions) != 2 ||
+		current["size"] != float64(len("second")) || current["link"] == nil {
+		t.Errorf("what the view of list_versions shows %v", got.StructuredContent)
+	}
+
+	// a version comes with the file now, for the view to show what changed since
+	key := fmt.Sprint(versions[0].(map[string]any)["key"])
+
+	got, err = alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_version", Arguments: map[string]any{"space": "Docs", "path": "guides/install.md", "version": key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if r, _ := got.StructuredContent.(map[string]any); got.IsError || r["version"] != key || r["text"] != "first" || r["current"] != "second" || r["link"] == nil {
+		t.Errorf("what the view of read_version shows %v", got.StructuredContent)
+	}
+
+	got, err = alice.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_activities", Arguments: map[string]any{"space": "Docs", "path": "guides"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ := got.StructuredContent.(map[string]any)
+	space, _ = a["space"].(map[string]any)
+
+	if all, _ := a["activities"].([]any); got.IsError || a["path"] != "guides" || space["name"] != "Docs" || len(all) == 0 {
+		t.Errorf("what the view of list_activities shows %v", got.StructuredContent)
+	}
+
+	for _, path := range []string{"guides/install.md", "guides"} {
+		if out, isErr := call(t, alice, "share_item", map[string]any{"space": "Docs", "path": path, "recipients": []string{"bob"}, "role": "Can view"}); isErr {
+			t.Fatal(out)
+		}
+	}
+
+	out, _ := call(t, bob, "list_notifications", map[string]any{})
+	ids := regexp.MustCompile(`\(id (notice-\d+)\)`).FindAllStringSubmatch(out, -1)
+
+	if len(ids) != 2 {
+		t.Fatalf("list_notifications %q", out)
+	}
+
+	// a dismissal shows the notifications left, so the view drops the one dismissed
+	got, err = bob.CallTool(t.Context(), &mcp.CallToolParams{Name: "dismiss_notifications", Arguments: map[string]any{"ids": []string{ids[0][1]}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n, _ := got.StructuredContent.(map[string]any)
+	if left, _ := n["notifications"].([]any); got.IsError || len(left) != 1 || left[0].(map[string]any)["id"] != ids[1][1] {
+		t.Errorf("what the view of dismiss_notifications shows %v", got.StructuredContent)
+	}
+}
+
 func TestTheSharesAreShownInTheirView(t *testing.T) {
 	alice, _, _ := connectBoth(t)
 

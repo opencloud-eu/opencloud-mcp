@@ -56,6 +56,18 @@ var sharesView = &mcp.Resource{
 	MIMEType: appMIME,
 }
 
+// historyView shows the versions of a file, what happened to a file, folder or space, and the
+// user's notifications, as list_versions, list_activities and list_notifications give them; a
+// timeline reads differently from files, so not the browser.
+var historyView = &mcp.Resource{
+	URI:   "ui://opencloud/history",
+	Name:  "history",
+	Title: "The history of a file, folder or space, and the notifications",
+	Description: "The versions of a file as list_versions gives them, what happened to a file, folder or space as list_activities gives it, " +
+		"and the user's notifications as list_notifications gives them.",
+	MIMEType: appMIME,
+}
+
 // inView ends the description of a tool the browser shows: a host such as LibreChat shows the view
 // to the user but hands the model only the text, and leaves a server's instructions out behind OAuth
 const inView = " Where the client shows MCP Apps, the user sees the result in a view already: answer on " +
@@ -77,6 +89,12 @@ func (t *tools) addShares(s *mcp.Server) {
 // addBrowser serves browserView; every toolset with a tool it shows adds it, the last one stays.
 func (t *tools) addBrowser(s *mcp.Server) {
 	v := t.view(browserView)
+	s.AddResource(v, readView(v))
+}
+
+// addHistory serves historyView, as addBrowser does the browser.
+func (t *tools) addHistory(s *mcp.Server) {
+	v := t.view(historyView)
 	s.AddResource(v, readView(v))
 }
 

@@ -231,6 +231,19 @@ address stays to select. `share_item`, `create_link`, `update_permission`, `set_
 too: all shares and links of the item read again after the change, with the ones it made or changed
 marked by their ids in `changed`. A password never comes back, a link only says it has one.
 
+`list_versions` and `list_activities` show a timeline in `ui://opencloud/history`, under the name of
+the file, folder or space, its space and folder. `list_versions` puts the file as it is now on top,
+with a button that opens it in OpenCloud, then each earlier version, newest first, with its size and
+when it was written; when the file itself cannot be read, the versions show alone. `read_version`
+shows what changed from the version to the file now, line by line, with long runs of lines both
+share folded; it reads the file too, and its text for the model is the version alone. When the
+file now cannot be read as text, the view shows the version as written. `list_activities` shows
+who did what and when, newest first, each with the initials of who did it.
+`list_notifications` shows the user's notifications there too, newest first, each with what it is
+about and when. When the host offers `serverTools`, each has a button that dismisses it with
+`dismiss_notifications`, which the host may confirm first; `dismiss_notifications` shows the
+notifications left after it.
+
 A view is one page with its script and style inline and fetches nothing: the host loads it in a
 sandboxed frame, and everything it shows comes through the host from the tool's result. When the
 host offers `serverTools`, a click moves within the view by calling the tools through the host: a

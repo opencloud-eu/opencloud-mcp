@@ -15,19 +15,22 @@ import (
 
 func (t *tools) versionTools(s *mcp.Server) {
 	t.addBrowser(s)
+	t.addHistory(s)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_versions",
 		Title:       "List the versions of a file",
-		Description: "List the earlier versions of a file, each with its key, size and when it was written.",
+		Description: "List the earlier versions of a file, each with its key, size and when it was written." + inView,
 		Annotations: readOnly("List the versions of a file"),
+		Meta:        withView(historyView),
 	}, t.listVersions)
 
 	add(t, s, &mcp.Tool{
 		Name:        "read_version",
 		Title:       "Read a version of a file",
-		Description: "Read an earlier version of a file as text, the way read_file reads the current one.",
+		Description: "Read an earlier version of a file as text, the way read_file reads the current one." + inView,
 		Annotations: readOnly("Read a version of a file"),
+		Meta:        withView(historyView),
 	}, t.readVersion)
 
 	add(t, s, &mcp.Tool{
@@ -48,6 +51,10 @@ type (
 )
 
 type versions struct {
+	Space opencloud.Space `json:"space"`
+	Path  string          `json:"path"`
+	// Current is the file as it is now, left out when it could not be read.
+	Current  *opencloud.Item     `json:"current,omitempty"`
 	Versions []opencloud.Version `json:"versions"`
 }
 
@@ -62,6 +69,14 @@ func (t *tools) listVersions(ctx context.Context, req *mcp.CallToolRequest, in f
 		return nil, versions{}, err
 	}
 
+	out := versions{Space: sp, Path: p, Versions: all}
+	if now, err := c.Item(ctx, sp, p); err != nil {
+		// the versions are read, the view shows them without the file as it is now
+		t.log.WarnContext(ctx, "reading the file of its versions", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Current = &now
+	}
+
 	var b strings.Builder
 
 	for _, v := range all {
@@ -72,28 +87,50 @@ func (t *tools) listVersions(ctx context.Context, req *mcp.CallToolRequest, in f
 		fmt.Fprintf(&b, "%s has no earlier versions.", p)
 	}
 
-	return text(b.String()), versions{Versions: all}, nil
+	return text(b.String()), out, nil
 }
 
-func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in version) (*mcp.CallToolResult, any, error) {
+// versionRead is a version's text for the view, beside the file's text now to show what changed;
+// both are cut as the model's text is
+type versionRead struct {
+	Space   opencloud.Space `json:"space"`
+	Path    string          `json:"path"`
+	Version string          `json:"version"`
+	Text    string          `json:"text"`
+	// Current is the file's text now, left out when it could not be read as text.
+	Current *string `json:"current,omitempty"`
+	Link    string  `json:"link,omitempty"`
+}
+
+func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in version) (*mcp.CallToolResult, versionRead, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, versionRead{}, err
 	}
 
 	b, err := c.ReadVersion(ctx, sp, p, in.Version)
 	if err != nil {
-		return nil, nil, err
+		return nil, versionRead{}, err
 	}
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return nil, nil, fmt.Errorf("%s is not a text file or PDF", p)
+		return nil, versionRead{}, fmt.Errorf("%s is not a text file or PDF", p)
 	} else if err != nil {
-		return nil, nil, fmt.Errorf("the version of %s cannot be read as text: %w", p, err)
+		return nil, versionRead{}, fmt.Errorf("the version of %s cannot be read as text: %w", p, err)
 	}
 
-	return text(asRead(body)), nil, nil
+	out := versionRead{Space: sp, Path: p, Version: in.Version, Text: clip(body)}
+
+	// the version is read, the view shows it without what changed when the file itself fails
+	if now, err := readIn(ctx, c, sp, p); err != nil {
+		t.log.WarnContext(ctx, "reading the file beside its version", "space", sp.ID, "path", p, "err", err)
+	} else {
+		current := clip(now.Text)
+		out.Current, out.Link = &current, now.Link
+	}
+
+	return text(asRead(body)), out, nil
 }
 
 func (t *tools) restoreVersion(ctx context.Context, req *mcp.CallToolRequest, in version) (*mcp.CallToolResult, listing, error) {

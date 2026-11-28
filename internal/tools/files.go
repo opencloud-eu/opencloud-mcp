@@ -576,6 +576,11 @@ func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p str
 		return reading{}, err
 	}
 
+	return readIn(ctx, c, sp, p)
+}
+
+// readIn is read in a space already found.
+func readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, error) {
 	b, err := c.Read(ctx, sp, p)
 	if err != nil {
 		return reading{}, err
