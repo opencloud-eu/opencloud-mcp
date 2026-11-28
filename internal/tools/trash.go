@@ -35,15 +35,17 @@ func (t *tools) trashTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "delete_from_trash",
 		Title:       "Delete from the trash",
-		Description: "Delete one file or folder from the trash of a space for good.",
+		Description: "Delete one file or folder from the trash of a space for good." + inView,
 		Annotations: idempotent(changes("Delete from the trash")),
+		Meta:        withView(browserView),
 	}, t.deleteFromTrash)
 
 	add(t, s, &mcp.Tool{
 		Name:        "empty_trash",
 		Title:       "Empty the trash",
-		Description: "Delete everything in the trash of a space for good.",
+		Description: "Delete everything in the trash of a space for good." + inView,
 		Annotations: idempotent(changes("Empty the trash")),
+		Meta:        withView(browserView),
 	}, t.emptyTrash)
 }
 
@@ -60,6 +62,8 @@ type (
 )
 
 type trash struct {
+	// Space is the one space whose trash it is, none for the trash of every space.
+	Space   *opencloud.Space    `json:"space,omitempty"`
 	Deleted []opencloud.Deleted `json:"deleted"`
 }
 
@@ -69,7 +73,10 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 		return nil, trash{}, err
 	}
 
-	var spaces []opencloud.Space
+	var (
+		spaces []opencloud.Space
+		one    *opencloud.Space
+	)
 
 	if in.Space != "" {
 		sp, err := c.Space(ctx, in.Space)
@@ -77,7 +84,7 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 			return nil, trash{}, err
 		}
 
-		spaces = []opencloud.Space{sp}
+		spaces, one = []opencloud.Space{sp}, &sp
 	} else if spaces, err = c.Spaces(ctx); err != nil {
 		return nil, trash{}, err
 	}
@@ -114,7 +121,7 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 		b.WriteString("The trash is empty.")
 	}
 
-	return text(b.String()), trash{Deleted: all}, nil
+	return text(b.String()), trash{Space: one, Deleted: all}, nil
 }
 
 func (t *tools) restoreFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, listing, error) {
@@ -131,28 +138,44 @@ func (t *tools) restoreFromTrash(ctx context.Context, req *mcp.CallToolRequest, 
 	return t.folderShown(ctx, c, sp, parent(at), fmt.Sprintf("Restored %s in %s.", at, sp.Name), at)
 }
 
-func (t *tools) deleteFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, any, error) {
+func (t *tools) deleteFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, trash, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, trash{}, err
 	}
 
 	if err := c.Purge(ctx, sp, in.Key); err != nil {
-		return nil, nil, err
+		return nil, trash{}, err
 	}
 
-	return text(fmt.Sprintf("Deleted %s from the trash of %s for good.", in.Key, sp.Name)), nil, nil
+	return t.trashShown(ctx, c, sp, fmt.Sprintf("Deleted %s from the trash of %s for good.", in.Key, sp.Name))
 }
 
-func (t *tools) emptyTrash(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
+func (t *tools) emptyTrash(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, trash, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, trash{}, err
 	}
 
 	if err := c.EmptyTrash(ctx, sp); err != nil {
-		return nil, nil, err
+		return nil, trash{}, err
 	}
 
-	return text(fmt.Sprintf("The trash of %s is empty.", sp.Name)), nil, nil
+	return t.trashShown(ctx, c, sp, fmt.Sprintf("The trash of %s is empty.", sp.Name))
+}
+
+// trashShown tells the model done and gives the view the trash of the space, read after a change.
+func (t *tools) trashShown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, done string) (*mcp.CallToolResult, trash, error) {
+	deleted, err := c.Trash(ctx, sp)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the trash after a change", "space", sp.ID, "err", err)
+	}
+
+	// an empty list, not none, keeps the view on the trash page
+	if deleted == nil {
+		deleted = []opencloud.Deleted{}
+	}
+
+	return text(done), trash{Space: &sp, Deleted: deleted}, nil
 }

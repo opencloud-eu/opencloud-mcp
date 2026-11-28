@@ -14,8 +14,9 @@ func (t *tools) tagTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "list_tags",
 		Title:       "List the tags",
-		Description: "List the tags in use on the files and folders the user sees.",
+		Description: "List the tags in use on the files and folders the user sees." + inView,
 		Annotations: readOnly("List the tags"),
+		Meta:        withView(browserView),
 	}, t.listTags)
 
 	add(t, s, &mcp.Tool{

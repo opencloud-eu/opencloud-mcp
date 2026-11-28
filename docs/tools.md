@@ -201,7 +201,9 @@ and starts each under a breadcrumb from Spaces:
 | `list_spaces`              | the spaces as tiles, personal first, each with its quota                                                |
 | `get_space`                | a space with its description, its quota as a bar, readme and link                                       |
 | `list_folder`              | a folder as a table, folders first, sortable by name, size and change, with tags                        |
+| `get_item`                 | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
 | `search`, `list_favorites` | the hits as a table, best first, each with its space and folder and the words that matched              |
+| `list_tags`                | the tags in use, each a button that searches for it                                                     |
 | `list_trash`               | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
 | `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
 | `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
@@ -249,13 +251,21 @@ sandboxed frame, and everything it shows comes through the host from the tool's 
 host offers `serverTools`, a click moves within the view by calling the tools through the host: a
 tile opens its space with `get_space`, the breadcrumb, a folder or a hit's folder opens with
 `list_folder`, and Spaces with `list_spaces`. Otherwise a click opens OpenCloud, and a file always
-does. A row of a folder or of hits has a menu: Open in OpenCloud, and for a file, when the host
-offers `serverTools`, Open in app, which follows the link `open_in_app` gives. A row of what others
-share has one when the host offers `serverTools`: Accept or Decline, and Hide or Show, by
-`accept_share`, `decline_share` and `hide_share`, and the row takes the share as the tool gives it
-after. Views are React components with shadcn/ui on the official ext-apps SDK, in OpenCloud's light
-or dark colors as the host's theme says and in the host's font; `mise run ui` builds them, see
-[Install](../README.md#install).
+does. A row of a folder or of hits has a menu: Open in OpenCloud, and when the host offers
+`serverTools`, Details, which shows the item with `get_item`, for a file Open in app, which follows
+the link `open_in_app` gives, Rename, which asks for the new name and calls `move_item`, and Delete,
+which asks first and calls `delete_item`. A folder has a New folder button then, which asks for the
+name and calls `create_folder`. The view asks in a dialog of its own, since a host's prompt before a
+tool shows only its arguments. A row of the trash has one too: Restore by `restore_from_trash`,
+which shows the folder it is back in, and Delete for good, which asks first and calls
+`delete_from_trash`; the trash of one space has an Empty trash button, which asks first and calls
+`empty_trash`. Both show the trash read again after. A search has filter chips over its hits, for
+the type, the tags of the hits and when it changed, and each change searches again with what
+`search` was asked otherwise. A row of what others share has a menu when the host offers
+`serverTools`: Accept or Decline, and Hide or Show, by `accept_share`, `decline_share` and
+`hide_share`, and the row takes the share as the tool gives it after. Views are React components
+with shadcn/ui on the official ext-apps SDK, in OpenCloud's light or dark colors as the host's theme
+says and in the host's font; `mise run ui` builds them, see [Install](../README.md#install).
 
 A host shows the view to the user, but hands the model only the result's text, and the model
 lists it again below the view, a document read too. The server's instructions and the descriptions

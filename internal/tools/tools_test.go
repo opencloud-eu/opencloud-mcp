@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -150,10 +151,10 @@ var kinds = map[string]string{
 
 // browsed are the tools whose result the browser shows
 var browsed = []string{
-	"list_spaces", "get_space", "list_folder", "search", "list_favorites", "list_trash", "list_shared_with_me", "list_shared_by_me",
+	"list_spaces", "get_space", "list_folder", "get_item", "search", "list_tags", "list_favorites", "list_trash", "list_shared_with_me", "list_shared_by_me",
 	"create_space", "update_space", "disable_space", "restore_space",
 	"write_file", "create_folder", "move_item", "copy_item", "delete_item",
-	"restore_from_trash", "restore_version", "add_tags", "remove_tags",
+	"restore_from_trash", "delete_from_trash", "empty_trash", "restore_version", "add_tags", "remove_tags",
 }
 
 func TestTheToolsOfTheBrowserKeepTheModelFromRepeatingIt(t *testing.T) {
@@ -337,6 +338,31 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 
 	if fake.Wrong.Load() != 0 {
 		t.Errorf("%d requests went without the token", fake.Wrong.Load())
+	}
+}
+
+func TestASearchGivesTheViewItsFilter(t *testing.T) {
+	cs, _ := connect(t)
+
+	args := map[string]any{"space": "Docs", "query": "restore", "tags": []any{"final"}, "type": "document", "modifiedAfter": "2026-01-31"}
+
+	got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "search", Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if shown, _ := got.StructuredContent.(map[string]any); got.IsError || !reflect.DeepEqual(shown["filter"], args) {
+		t.Errorf("what the view of search shows %v", got.StructuredContent)
+	}
+
+	// favorites are no search the view could filter
+	got, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_favorites", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if shown, _ := got.StructuredContent.(map[string]any); got.IsError || shown["filter"] != nil {
+		t.Errorf("what the view of list_favorites shows %v", got.StructuredContent)
 	}
 }
 
@@ -757,6 +783,54 @@ func TestARestoreShowsItsFolderWithItMarked(t *testing.T) {
 		listed := slices.ContainsFunc(entries, func(e any) bool { it, _ := e.(map[string]any); return it["path"] == s.changed })
 
 		if got.IsError || folder["path"] != s.folder || !listed || len(changed) != 1 || changed[0] != s.changed {
+			t.Errorf("what the view of %s shows %v", s.tool, got.StructuredContent)
+		}
+	}
+}
+
+func TestDeletingFromTheTrashShowsWhatIsLeft(t *testing.T) {
+	alice, _ := connect(t)
+
+	for _, p := range []string{"guides", "restore.md"} {
+		if out, isErr := call(t, alice, "delete_item", map[string]any{"space": "Docs", "path": p}); isErr {
+			t.Fatal(out)
+		}
+	}
+
+	out, _ := call(t, alice, "list_trash", map[string]any{"space": "Docs"})
+	key := regexp.MustCompile(`(?m)^guides in Docs .*, key (\S+)$`).FindStringSubmatch(out)
+
+	if key == nil {
+		t.Fatalf("list_trash %q", out)
+	}
+
+	for _, s := range []struct {
+		tool string
+		args map[string]any
+		left []string
+	}{
+		{"list_trash", map[string]any{"space": "Docs"}, []string{"guides", "restore.md"}},
+		{"delete_from_trash", map[string]any{"space": "Docs", "key": key[1]}, []string{"restore.md"}},
+		{"empty_trash", map[string]any{"space": "Docs"}, []string{}},
+	} {
+		got, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: s.tool, Arguments: s.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		shown, _ := got.StructuredContent.(map[string]any)
+		sp, _ := shown["space"].(map[string]any)
+		deleted, isList := shown["deleted"].([]any)
+		left := []string{}
+
+		for _, d := range deleted {
+			it, _ := d.(map[string]any)
+			left = append(left, fmt.Sprint(it["path"]))
+		}
+
+		slices.Sort(left)
+
+		if got.IsError || sp["name"] != "Docs" || !isList || !slices.Equal(left, s.left) {
 			t.Errorf("what the view of %s shows %v", s.tool, got.StructuredContent)
 		}
 	}

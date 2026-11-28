@@ -12,6 +12,9 @@ import {
   FileTextIcon,
   FileVideoIcon,
   FolderIcon,
+  InfoIcon,
+  PencilIcon,
+  Trash2Icon,
 } from "lucide-react";
 
 export const base = (p) => p.slice(p.lastIndexOf("/") + 1);
@@ -32,8 +35,11 @@ const icons = [
 
 // a row's menu: an action whose click opens nothing is left out
 export const actions = (e, space, nav) => [
+  { label: "Details", Icon: InfoIcon, onClick: nav.item(space, e.path) },
   { label: "Open in OpenCloud", Icon: ExternalLinkIcon, onClick: nav.link(e.link) },
   { label: "Open in app", Icon: AppWindowIcon, onClick: !e.folder && nav.app(space, e.path) },
+  { label: "Rename", Icon: PencilIcon, onClick: nav.ask("rename", space, e.path) },
+  { label: "Delete", Icon: Trash2Icon, onClick: nav.ask("delete", space, e.path) },
 ];
 
 export const icon = (e) => (e.folder ? FolderIcon : (icons.find(([t]) => t.test(e.mimeType ?? ""))?.[1] ?? FileIcon));

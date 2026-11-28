@@ -62,8 +62,9 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Description: "Get a file or folder, by its path or by its id as search, a share, an activity or a notification names it, " +
 			"with its space and path, size, last modification, permissions and tags, " +
 			"whether it is a favorite, how it is shared, the photo or audio details OpenCloud has of it " +
-			"and the link that opens it in OpenCloud.",
+			"and the link that opens it in OpenCloud." + inView,
 		Annotations: readOnly("Get a file or folder"),
+		Meta:        withView(browserView),
 	}, t.getItem)
 
 	add(t, s, &mcp.Tool{

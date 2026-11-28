@@ -1,9 +1,11 @@
-// the spaces, a space, a folder, search hits, the trash and the shares in one view, as
-// list_spaces, get_space, list_folder, search, list_favorites, list_trash, list_shared_with_me and
-// list_shared_by_me give them: a host such as LibreChat shows one view at a time, so a click moves
-// within it by calling those tools through the host, when it relays them, and opens OpenCloud
-// otherwise
+// the spaces, a space, a folder, an item, search hits, the tags, the trash and the shares in one
+// view, as list_spaces, get_space, list_folder, get_item, search, list_favorites, list_tags,
+// list_trash, list_shared_with_me and list_shared_by_me give them: a host such as LibreChat shows one view at a
+// time, so a click moves within it by calling those tools through the host, when it relays them, and
+// opens OpenCloud otherwise; a change asks in a dialog of its own first
 import { useEffect, useState } from "react";
+import { FolderPlusIcon, Trash2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   Breadcrumb,
@@ -14,18 +16,21 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Spinner } from "@/components/ui/spinner";
+import Ask from "@/browser/Ask";
 import Folder from "@/browser/Folder";
 import Hits from "@/browser/Hits";
+import Item from "@/browser/Item";
 import Outgoing from "@/browser/Outgoing";
 import Received from "@/browser/Received";
 import Space from "@/browser/Space";
 import Spaces from "@/browser/Spaces";
+import Tags from "@/browser/Tags";
 import Trash from "@/browser/Trash";
 import ViewFrame from "@/shared/ViewFrame";
 import { useView } from "@/shared/view";
 
-// which tool's result it is, by the list it holds; get_space and the tools that change a space give
-// a space and none of them
+// which tool's result it is, by the list it holds; get_item gives an item, which names its space by
+// id; get_space and the tools that change a space give a space and none of them
 const shapes = [
   ["spaces", "spaces"],
   ["entries", "folder"],
@@ -33,14 +38,17 @@ const shapes = [
   ["deleted", "trash"],
   ["shares", "received"],
   ["shared", "outgoing"],
+  ["tags", "tags"],
 ];
-const pageOf = (r) => shapes.find(([list]) => Array.isArray(r[list]))?.[1] ?? "space";
+// an item has tags too, so it goes first
+const pageOf = (r) =>
+  typeof r.space === "string" ? "item" : (shapes.find(([list]) => Array.isArray(r[list]))?.[1] ?? "space");
 
 // the pages that are tables, whose cells pad themselves
 const tables = ["folder", "hits", "trash", "received", "outgoing"];
 
 // the last place of a page that is no space or folder
-const titles = { hits: "Search", trash: "Trash", received: "Shared with me", outgoing: "Shared by me" };
+const titles = { hits: "Search", tags: "Tags", trash: "Trash", received: "Shared with me", outgoing: "Shared by me" };
 
 // the breadcrumb's places up to the page, each with what opens it
 const crumbs = (page, r, nav) => {
@@ -50,14 +58,21 @@ const crumbs = (page, r, nav) => {
       return [{ label: "Spaces" }];
     case "space":
       return [spaces, { label: r.name }];
-    case "folder": {
+    case "folder":
+    case "item": {
+      // a folder has its space, an item the space's id and name
+      const [id, name] = page === "folder" ? [r.space.id, r.space.name] : [r.space, r.spaceName];
       const parts = r.path ? r.path.split("/") : [];
       return [
         spaces,
-        { label: r.space.name, open: nav.folder(r.space.id, "") },
-        ...parts.map((label, i) => ({ label, open: nav.folder(r.space.id, parts.slice(0, i + 1).join("/")) })),
+        { label: name, open: nav.folder(id, "") },
+        ...parts.map((label, i) => ({ label, open: nav.folder(id, parts.slice(0, i + 1).join("/")) })),
       ];
     }
+    case "trash":
+      return r.space
+        ? [spaces, { label: r.space.name, open: nav.folder(r.space.id, "") }, { label: titles.trash }]
+        : [spaces, { label: titles.trash }];
     default:
       return [spaces, { label: titles[page] }];
   }
@@ -69,6 +84,8 @@ export default function Browser() {
   const [opened, setOpened] = useState(null);
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
+  // the dialog a click opened, asking before a change
+  const [asked, setAsked] = useState(null);
 
   // a new result of the host replaces whatever was opened in place
   useEffect(() => setOpened(null), [result]);
@@ -133,17 +150,26 @@ export default function Browser() {
     }
   };
 
+  const page = shown && pageOf(shown);
+
   // each is what a click calls, or undefined when it opens nothing, which leaves the click disabled
   const nav = {
     spaces: () => (inPlace ? () => call("list_spaces", {}) : undefined),
     space: (id) => (inPlace ? () => call("get_space", { space: id }) : undefined),
     folder: (space, path) => (inPlace ? () => call("list_folder", { space, path }) : undefined),
+    item: (space, path) => (inPlace ? () => call("get_item", { space, path }) : undefined),
     link: (url) => (url ? () => app.openLink({ url }) : undefined),
     app: (space, path) => (inPlace ? () => launch(space, path) : undefined),
     share: (tool, args) => (inPlace ? () => alter(tool, args) : undefined),
+    // a search that takes its arguments, as a filter gives them
+    search: () => (inPlace ? (args) => call("search", args) : undefined),
+    restore: (space, key) => (inPlace ? () => call("restore_from_trash", { space, key }) : undefined),
+    ask: (kind, space, path, key) => (inPlace ? () => setAsked({ kind, space, path, key }) : undefined),
   };
-
-  const page = shown && pageOf(shown);
+  const newFolder = page === "folder" && nav.ask("folder", shown.space.id, shown.path);
+  // the trash of every space has no one space to empty
+  const emptyTrash =
+    page === "trash" && shown.space && shown.deleted.length > 0 && nav.ask("empty", shown.space.id, shown.space.name);
   const places = shown ? crumbs(page, shown, nav) : [];
 
   return (
@@ -169,7 +195,21 @@ export default function Browser() {
               })}
             </BreadcrumbList>
           </Breadcrumb>
-          {busy && <Spinner aria-label="Opening..." className="text-muted-foreground" />}
+          <div className="flex flex-none items-center gap-2">
+            {busy && <Spinner aria-label="Opening..." className="text-muted-foreground" />}
+            {newFolder && (
+              <Button variant="outline" size="sm" onClick={newFolder}>
+                <FolderPlusIcon />
+                New folder
+              </Button>
+            )}
+            {emptyTrash && (
+              <Button variant="outline" size="sm" onClick={emptyTrash}>
+                <Trash2Icon />
+                Empty trash
+              </Button>
+            )}
+          </div>
         </CardHeader>
 
         {/* a table's cells pad themselves, so their text lines up with the breadcrumb */}
@@ -185,12 +225,15 @@ export default function Browser() {
           {page === "spaces" && <Spaces spaces={shown.spaces} nav={nav} />}
           {page === "space" && <Space space={shown} nav={nav} />}
           {page === "folder" && <Folder folder={shown} nav={nav} />}
+          {page === "item" && <Item item={shown} nav={nav} />}
           {page === "hits" && <Hits found={shown} nav={nav} />}
-          {page === "trash" && <Trash trash={shown} />}
+          {page === "trash" && <Trash trash={shown} nav={nav} />}
+          {page === "tags" && <Tags tags={shown.tags} nav={nav} />}
           {page === "received" && <Received shares={shown.shares} nav={nav} />}
           {page === "outgoing" && <Outgoing shared={shown.shared} nav={nav} />}
         </CardContent>
       </Card>
+      {asked && <Ask asked={asked} done={() => setAsked(null)} call={call} />}
     </ViewFrame>
   );
 }

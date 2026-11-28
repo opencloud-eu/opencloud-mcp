@@ -1,15 +1,23 @@
-// the hits of search or list_favorites, best first, each with its space and folder and what matched
+// the hits of search or list_favorites, best first, each with its space and folder and what matched;
+// a search's filters over them, which search again
 import { SearchXIcon } from "lucide-react";
 import FileTable, { Name, Where } from "./FileTable";
+import Filters from "./Filters";
 import { actions, dir, icon, marks } from "./files";
 import Nothing from "@/shared/Nothing";
 
 export default function Hits({ found, nav }) {
+  const search = found.filter && nav.search();
+  const filters = search && <Filters filter={found.filter} hits={found.hits ?? []} search={search} />;
+
   if (!found.hits?.length) {
     return (
-      <Nothing Icon={SearchXIcon}>
-        Nothing matches <code className="font-mono">{found.query}</code>.
-      </Nothing>
+      <>
+        {filters}
+        <Nothing Icon={SearchXIcon}>
+          Nothing matches <code className="font-mono">{found.query}</code>.
+        </Nothing>
+      </>
     );
   }
 
@@ -17,6 +25,7 @@ export default function Hits({ found, nav }) {
 
   return (
     <>
+      {filters}
       <p className="px-2 text-sm text-muted-foreground">
         {best.length} for <code className="font-mono">{found.query}</code>
       </p>

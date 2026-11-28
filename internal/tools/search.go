@@ -67,8 +67,10 @@ type (
 	}
 
 	found struct {
-		Query string          `json:"query"`
-		Hits  []opencloud.Hit `json:"hits"`
+		Query string `json:"query"`
+		// Filter is what search was asked, for the view to search again with a filter changed.
+		Filter *query          `json:"filter,omitempty"`
+		Hits   []opencloud.Hit `json:"hits"`
 	}
 )
 
@@ -95,7 +97,14 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) 
 		}
 	}
 
-	return t.find(ctx, req, in.Space, f, in.Limit, 20)
+	res, out, err := t.find(ctx, req, in.Space, f, in.Limit, 20)
+	if err != nil {
+		return nil, found{}, err
+	}
+
+	out.Filter = &in
+
+	return res, out, nil
 }
 
 func (t *tools) listFavorites(ctx context.Context, req *mcp.CallToolRequest, in favorites) (*mcp.CallToolResult, found, error) {
