@@ -54,10 +54,10 @@ var toolsets = []struct {
 	{"files", []func(*tools, *mcp.Server){(*tools).fileTools}, true},
 	{"search", []func(*tools, *mcp.Server){(*tools).documentTools, (*tools).searchTools}, true},
 	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}, true},
-	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}, false},
+	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}, true},
 	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}, true},
 	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, false},
-	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, false},
+	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, true},
 	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, false},
 	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, false},
 }

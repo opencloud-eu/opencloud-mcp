@@ -14,6 +14,8 @@ import (
 )
 
 func (t *tools) versionTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_versions",
 		Title:       "List the versions of a file",
@@ -31,8 +33,9 @@ func (t *tools) versionTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "restore_version",
 		Title:       "Restore a version of a file",
-		Description: "Make an earlier version of a file the current one; the current one becomes a version.",
+		Description: "Make an earlier version of a file the current one; the current one becomes a version." + inView,
 		Annotations: changes("Restore a version of a file"),
+		Meta:        withView(browserView),
 	}, t.restoreVersion)
 }
 
@@ -93,15 +96,17 @@ func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in ve
 	return text(asRead(body)), nil, nil
 }
 
-func (t *tools) restoreVersion(ctx context.Context, req *mcp.CallToolRequest, in version) (*mcp.CallToolResult, any, error) {
+func (t *tools) restoreVersion(ctx context.Context, req *mcp.CallToolRequest, in version) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.RestoreVersion(ctx, sp, p, in.Version); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("%s in %s has the content of the version %s now; the one it had is a version.", p, sp.Name, in.Version)), nil, nil
+	done := fmt.Sprintf("%s in %s has the content of the version %s now; the one it had is a version.", p, sp.Name, in.Version)
+
+	return t.folderShown(ctx, c, sp, parent(p), done, p)
 }

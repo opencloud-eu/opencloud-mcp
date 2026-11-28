@@ -20,14 +20,17 @@ const appMIME = "text/html;profile=mcp-app"
 
 // browserView shows the spaces, a space, a folder, search hits, the trash and the shares, as
 // list_spaces, get_space, list_folder, search, list_favorites, list_trash, list_shared_with_me and
-// list_shared_by_me give them, in one view: a host such as LibreChat opens one view at a time, and
+// list_shared_by_me give them, and a space or a folder after a change, in one view: a host such as LibreChat opens one view at a time, and
 // the view moves between them by calling the tools itself.
 var browserView = &mcp.Resource{
 	URI:   "ui://opencloud/browser",
 	Name:  "browser",
 	Title: "The spaces and their files",
 	Description: "The spaces, a space, a folder, search hits, the trash or the shares, as list_spaces, get_space, list_folder, " +
-		"search, list_favorites, list_trash, list_shared_with_me and list_shared_by_me give them.",
+		"search, list_favorites, list_trash, list_shared_with_me and list_shared_by_me give them; a space after " +
+		"create_space, update_space, disable_space or restore_space as get_space gives it, and a folder after " +
+		"write_file, create_folder, move_item, copy_item, delete_item, restore_from_trash, restore_version, add_tags or " +
+		"remove_tags, what they made or changed marked.",
 	MIMEType: appMIME,
 }
 

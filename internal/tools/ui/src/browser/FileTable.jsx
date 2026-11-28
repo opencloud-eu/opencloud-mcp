@@ -25,8 +25,8 @@ const modified = { key: "modified", label: "Modified" };
 
 // rows are files and folders; first sorts before any column, like folders first; presorted rows
 // keep their order until a header is clicked; the trash has no tags; menu gives a row's actions,
-// each a label, an icon and what a click calls
-export default function FileTable({ rows, rowKey, name, first, presorted, when = modified, tags = true, menu }) {
+// each a label, an icon and what a click calls; marked rows are what a change made or changed
+export default function FileTable({ rows, rowKey, name, first, presorted, when = modified, tags = true, menu, marked }) {
   const [sort, setSort] = useState(presorted ? null : { key: "name", desc: false });
   const columns = columnsOf(when);
 
@@ -63,7 +63,7 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
       </TableHeader>
       <TableBody>
         {sorted.map((e) => (
-          <TableRow key={rowKey(e)}>
+          <TableRow key={rowKey(e)} className={marked?.(e) ? "bg-primary/10" : undefined}>
             <TableCell className="w-full max-w-0">{name(e)}</TableCell>
             <TableCell className="text-right align-top text-muted-foreground tabular-nums">
               {e.folder ? "" : bytes(e.size ?? 0)}

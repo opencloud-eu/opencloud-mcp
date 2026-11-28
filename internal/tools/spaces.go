@@ -34,29 +34,33 @@ func (t *tools) spaceTools(s *mcp.Server) {
 		Name:  "create_space",
 		Title: "Create a space",
 		Description: "Create a project space with a name, a description and a quota; the user becomes its manager. Needs the " +
-			"permission to create spaces.",
+			"permission to create spaces." + inView,
 		Annotations: adds("Create a space"),
+		Meta:        withView(browserView),
 	}, t.createSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "update_space",
 		Title:       "Update a space",
-		Description: "Change the name, description, readme, image or quota of a space; a field left out stays as it is.",
+		Description: "Change the name, description, readme, image or quota of a space; a field left out stays as it is." + inView,
 		Annotations: idempotent(changes("Update a space")),
+		Meta:        withView(browserView),
 	}, t.updateSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "disable_space",
 		Title:       "Disable a space",
-		Description: "Disable a project space: its members lose access until restore_space, its content stays.",
+		Description: "Disable a project space: its members lose access until restore_space, its content stays." + inView,
 		Annotations: idempotent(changes("Disable a space")),
+		Meta:        withView(browserView),
 	}, t.disableSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "restore_space",
 		Title:       "Restore a space",
-		Description: "Enable a disabled project space again.",
+		Description: "Enable a disabled project space again." + inView,
 		Annotations: idempotent(adds("Restore a space")),
+		Meta:        withView(browserView),
 	}, t.restoreSpace)
 
 	add(t, s, &mcp.Tool{
@@ -272,30 +276,47 @@ func (t *tools) updateSpace(ctx context.Context, req *mcp.CallToolRequest, in ed
 	return text("Changed the space " + spaceInfo(got)), got, nil
 }
 
-func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
+func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
 	if err := c.DisableSpace(ctx, sp); err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
-	return text(fmt.Sprintf("The space %s is disabled; restore_space enables it again, delete_space deletes it for good.", sp.Name)), nil, nil
+	sp.Disabled = true
+
+	return t.spaceShown(ctx, c, sp, fmt.Sprintf("The space %s is disabled; restore_space enables it again, delete_space deletes it for good.", sp.Name))
 }
 
-func (t *tools) restoreSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
+func (t *tools) restoreSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
 	if err := c.RestoreSpace(ctx, sp); err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
-	return text(fmt.Sprintf("The space %s is enabled.", sp.Name)), nil, nil
+	sp.Disabled = false
+
+	return t.spaceShown(ctx, c, sp, fmt.Sprintf("The space %s is enabled.", sp.Name))
+}
+
+// spaceShown is the result of a change of the space sp: the sentence, and the space read again for
+// the view, as get_space gives it
+func (t *tools) spaceShown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, done string) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
+	got, err := c.SpaceInfo(ctx, sp)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the space after a change", "space", sp.ID, "err", err)
+		got = opencloud.SpaceInfo{Space: sp}
+	}
+
+	return text(done), got, nil
 }
 
 func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {

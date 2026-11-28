@@ -62,6 +62,10 @@ type Space struct {
 	Disabled bool `json:"disabled,omitempty"`
 }
 
+// HasTrash reports whether the space has a trash of its own; the Shares space and a share received
+// have none, what is deleted in a share is in the trash of the space it is shared from.
+func (s Space) HasTrash() bool { return s.Type != "virtual" && s.Type != "mountpoint" }
+
 // Entry is a file or folder of a space.
 type Entry struct {
 	Path     string    `json:"path"`

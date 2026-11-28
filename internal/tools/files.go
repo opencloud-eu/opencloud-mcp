@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -50,8 +51,9 @@ func (t *tools) fileTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "write_file",
 		Title:       "Write a file",
-		Description: "Write a text file into a space, creating its folders. Replaces a file of that path.",
+		Description: "Write a text file into a space, creating its folders. Replaces a file of that path." + inView,
 		Annotations: idempotent(changes("Write a file")),
+		Meta:        withView(browserView),
 	}, t.writeFile)
 
 	add(t, s, &mcp.Tool{
@@ -67,30 +69,34 @@ func (t *tools) fileTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "create_folder",
 		Title:       "Create a folder",
-		Description: "Create a folder in a space, with the folders above it.",
+		Description: "Create a folder in a space, with the folders above it." + inView,
 		Annotations: idempotent(adds("Create a folder")),
+		Meta:        withView(browserView),
 	}, t.createFolder)
 
 	add(t, s, &mcp.Tool{
 		Name:  "move_item",
 		Title: "Move a file or folder",
 		Description: "Move or rename a file or folder within its space, creating the folders on the way. OpenCloud moves " +
-			"nothing from one space to another: copy_item into the other space, then delete_item.",
+			"nothing from one space to another: copy_item into the other space, then delete_item." + inView,
 		Annotations: changes("Move a file or folder"),
+		Meta:        withView(browserView),
 	}, t.moveItem)
 
 	add(t, s, &mcp.Tool{
 		Name:        "copy_item",
 		Title:       "Copy a file or folder",
-		Description: "Copy a file or folder, within its space or into another one, creating the folders on the way.",
+		Description: "Copy a file or folder, within its space or into another one, creating the folders on the way." + inView,
 		Annotations: changes("Copy a file or folder"),
+		Meta:        withView(browserView),
 	}, t.copyItem)
 
 	add(t, s, &mcp.Tool{
 		Name:        "delete_item",
 		Title:       "Delete a file or folder",
-		Description: "Delete a file or folder into the trash of its space, from where restore_from_trash brings it back.",
+		Description: "Delete a file or folder into the trash of its space, from where restore_from_trash brings it back." + inView,
 		Annotations: changes("Delete a file or folder"),
+		Meta:        withView(browserView),
 	}, t.deleteItem)
 
 	add(t, s, &mcp.Tool{
@@ -134,6 +140,8 @@ type (
 		Space   opencloud.Space   `json:"space"`
 		Path    string            `json:"path"`
 		Entries []opencloud.Entry `json:"entries"`
+		// Changed are the paths of the entries a change made or changed, for the view to mark.
+		Changed []string `json:"changed,omitempty"`
 	}
 
 	file struct {
@@ -278,27 +286,27 @@ func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in op
 	return text(r.Text), r, nil
 }
 
-func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, any, error) {
+func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, listing, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	sp, err := c.Space(ctx, in.Space)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Write(ctx, sp, in.Path, []byte(in.Content)); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	p, err := opencloud.Clean(in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Wrote %s in %s (%d bytes).", p, sp.Name, len(in.Content))), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("Wrote %s in %s (%d bytes).", p, sp.Name, len(in.Content)), p)
 }
 
 func (t *tools) addFavorite(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
@@ -422,73 +430,99 @@ func describe(it opencloud.Item) string {
 	return b.String()
 }
 
-func (t *tools) createFolder(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
+func (t *tools) createFolder(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.MakeFolder(ctx, sp, p); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("%s is a folder in %s.", p, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("%s is a folder in %s.", p, sp.Name), p)
 }
 
-func (t *tools) moveItem(ctx context.Context, req *mcp.CallToolRequest, in relocation) (*mcp.CallToolResult, any, error) {
+func (t *tools) moveItem(ctx context.Context, req *mcp.CallToolRequest, in relocation) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	to, err := opencloud.Clean(in.To)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Move(ctx, sp, p, to, in.Overwrite); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Moved %s to %s in %s.", p, to, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(to), fmt.Sprintf("Moved %s to %s in %s.", p, to, sp.Name), to)
 }
 
-func (t *tools) copyItem(ctx context.Context, req *mcp.CallToolRequest, in transfer) (*mcp.CallToolResult, any, error) {
+func (t *tools) copyItem(ctx context.Context, req *mcp.CallToolRequest, in transfer) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	dst := sp
 	if in.ToSpace != "" {
 		if dst, err = c.Space(ctx, in.ToSpace); err != nil {
-			return nil, nil, err
+			return nil, listing{}, err
 		}
 	}
 
 	to, err := opencloud.Clean(in.To)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Copy(ctx, sp, p, dst, to, in.Overwrite); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Copied %s in %s to %s in %s.", p, sp.Name, to, dst.Name)), nil, nil
+	return t.folderShown(ctx, c, dst, parent(to), fmt.Sprintf("Copied %s in %s to %s in %s.", p, sp.Name, to, dst.Name), to)
 }
 
-func (t *tools) deleteItem(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
+func (t *tools) deleteItem(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Delete(ctx, sp, p); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Deleted %s from %s; it is in the trash of %s now.", p, sp.Name, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("Deleted %s from %s; it is in the trash of %s now.", p, sp.Name, sp.Name))
+}
+
+// parent is the folder the clean path p is in, empty for the top of the space.
+func parent(p string) string {
+	if dir := path.Dir(p); dir != "." {
+		return dir
+	}
+
+	return ""
+}
+
+// folderShown is the result of a change in the folder dir of the space: the sentence, and the
+// folder read again for the view, with the paths the change made or changed marked
+func (t *tools) folderShown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, dir, done string, changed ...string) (*mcp.CallToolResult, listing, error) {
+	entries, err := c.List(ctx, sp, dir)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the folder after a change", "space", sp.ID, "path", dir, "err", err)
+	}
+
+	// an empty list, not none, keeps the view on the folder page
+	if entries == nil {
+		entries = []opencloud.Entry{}
+	}
+
+	return text(done), listing{Space: sp, Path: dir, Entries: entries, Changed: changed}, nil
 }
 
 func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in picture) (*mcp.CallToolResult, any, error) {

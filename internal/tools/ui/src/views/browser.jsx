@@ -24,7 +24,8 @@ import Trash from "@/browser/Trash";
 import ViewFrame from "@/shared/ViewFrame";
 import { useView } from "@/shared/view";
 
-// which tool's result it is, by the list it holds; get_space gives a space and none of them
+// which tool's result it is, by the list it holds; get_space and the tools that change a space give
+// a space and none of them
 const shapes = [
   ["spaces", "spaces"],
   ["entries", "folder"],

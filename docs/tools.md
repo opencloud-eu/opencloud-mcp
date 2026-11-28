@@ -74,6 +74,9 @@ it there, like a viewer writing.
 | `delete_from_trash`  | changes | WebDAV | deletes one item from the trash for good       |
 | `empty_trash`        | changes | WebDAV | deletes everything in the trash for good       |
 
+A share received has no trash of its own: what is deleted in it is in the trash of the space it is
+shared from, and `list_trash` of all spaces passes it by.
+
 ## Versions
 
 | Tool              | Kind    | API    | What it does                             |
@@ -202,6 +205,15 @@ and starts each under a breadcrumb from Spaces:
 | `list_trash`               | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
 | `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
 | `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
+
+A change shows its result in the browser too. `create_space`, `update_space`, `disable_space` and
+`restore_space` show the space as `get_space` does, read again after the change, a disabled one
+marked. `write_file`, `create_folder`, `move_item`, `copy_item` and `delete_item` show the folder
+the item is in after, as `list_folder` does, with its path in `changed` and its row marked; a copy
+into another space shows the folder there, and a deleted item leaves its folder without a mark.
+`restore_from_trash`, `restore_version`, `add_tags` and `remove_tags` show the folder of the item
+the same way; the tags the item has after `add_tags` or `remove_tags` are in their text and on its row.
+When that read fails, the view shows less, and the change still counts as done.
 
 `read_file` and `read_section` show the text in `ui://opencloud/document`: markdown rendered with
 GitHub's tables, strikethrough and task lists, other text as written, under the file's name, space

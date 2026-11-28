@@ -756,6 +756,26 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		}
 	}
 
+	// the share received is a space of its own, without a trash
+	theirs, err := other.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, sp := range theirs {
+		if sp.Type != "virtual" && (sp.Type != "mountpoint" || sp.Name != name) {
+			continue
+		}
+
+		if _, err := other.Trash(t.Context(), sp); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "has no trash of its own") {
+			t.Errorf("the trash of %s %s: %v", sp.Type, sp.Name, err)
+		}
+	}
+
+	if !slices.ContainsFunc(theirs, func(s Space) bool { return s.Type == "mountpoint" && s.Name == name && !s.HasTrash() }) {
+		t.Errorf("no share received named %s in %+v", name, theirs)
+	}
+
 	if _, err := other.Hide(t.Context(), name, true); err != nil {
 		t.Fatal(err)
 	}
@@ -880,6 +900,10 @@ func TestLiveAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 
 	if sp, err = c.Space(t.Context(), made.ID); err != nil || !sp.Disabled {
 		t.Fatalf("the disabled space %+v %v", sp, err)
+	}
+
+	if got, err := c.SpaceInfo(t.Context(), sp); err != nil || !got.Disabled || got.Name != sp.Name {
+		t.Errorf("the disabled space's details %+v %v", got, err)
 	}
 
 	if err := c.RestoreSpace(t.Context(), sp); err != nil {

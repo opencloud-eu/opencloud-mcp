@@ -27,8 +27,9 @@ func (t *tools) trashTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "restore_from_trash",
 		Title:       "Restore from the trash",
-		Description: "Bring a deleted file or folder back from the trash of its space, to its old path or another one.",
+		Description: "Bring a deleted file or folder back from the trash of its space, to its old path or another one." + inView,
 		Annotations: adds("Restore from the trash"),
+		Meta:        withView(browserView),
 	}, t.restoreFromTrash)
 
 	add(t, s, &mcp.Tool{
@@ -84,8 +85,7 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	all := []opencloud.Deleted{}
 
 	for _, sp := range spaces {
-		// the Shares space has no trash of its own
-		if in.Space == "" && sp.Type == "virtual" {
+		if in.Space == "" && !sp.HasTrash() {
 			continue
 		}
 
@@ -117,18 +117,18 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	return text(b.String()), trash{Deleted: all}, nil
 }
 
-func (t *tools) restoreFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, any, error) {
+func (t *tools) restoreFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, listing, error) {
 	c, sp, to, err := t.at(ctx, req, in.Space, in.To)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	at, err := c.Restore(ctx, sp, in.Key, to)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Restored %s in %s.", at, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(at), fmt.Sprintf("Restored %s in %s.", at, sp.Name), at)
 }
 
 func (t *tools) deleteFromTrash(ctx context.Context, req *mcp.CallToolRequest, in trashed) (*mcp.CallToolResult, any, error) {
@@ -141,7 +141,7 @@ func (t *tools) deleteFromTrash(ctx context.Context, req *mcp.CallToolRequest, i
 		return nil, nil, err
 	}
 
-	return text(fmt.Sprintf("%s is not in the trash of %s any more.", in.Key, sp.Name)), nil, nil
+	return text(fmt.Sprintf("Deleted %s from the trash of %s for good.", in.Key, sp.Name)), nil, nil
 }
 
 func (t *tools) emptyTrash(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
