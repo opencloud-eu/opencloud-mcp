@@ -2,6 +2,7 @@
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { EllipsisVerticalIcon } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,20 +17,21 @@ import { date } from "@/shared/format";
 import { base, dir } from "./files";
 
 // the columns, with when as the date's: modified, or deleted in the trash
-const columnsOf = (when) => [
-  { key: "name", label: "Name", by: (a, b) => base(a.path).localeCompare(base(b.path)) },
-  { key: "size", label: "Size", by: (a, b) => (a.size ?? 0) - (b.size ?? 0), className: "text-right" },
-  { key: when.key, label: when.label, by: (a, b) => (a[when.key] ?? "").localeCompare(b[when.key] ?? "") },
+const columnsOf = (when, t) => [
+  { key: "name", label: t("files.name"), by: (a, b) => base(a.path).localeCompare(base(b.path)) },
+  { key: "size", label: t("files.size"), by: (a, b) => (a.size ?? 0) - (b.size ?? 0), className: "text-right" },
+  { key: when.key, label: when.label ?? t("files.modified"), by: (a, b) => (a[when.key] ?? "").localeCompare(b[when.key] ?? "") },
 ];
 
-const modified = { key: "modified", label: "Modified" };
+const modified = { key: "modified" };
 
 // rows are files and folders; first sorts before any column, like folders first; presorted rows
 // keep their order until a header is clicked; the trash has no tags; menu gives a row's actions,
 // each a label, an icon and what a click calls; marked rows are what a change made or changed
 export default function FileTable({ rows, rowKey, name, first, presorted, when = modified, tags = true, menu, marked }) {
+  const { t } = useTranslation();
   const [sort, setSort] = useState(presorted ? null : { key: "name", desc: false });
-  const columns = columnsOf(when);
+  const columns = columnsOf(when, t);
 
   const column = sort && columns.find((c) => c.key === sort.key);
   const sorted = column ? [...rows].sort((a, b) => first?.(a, b) || (sort.desc ? -1 : 1) * column.by(a, b)) : rows;
@@ -46,7 +48,7 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
                 <button
                   type="button"
                   onClick={() => setSort({ key: c.key, desc: on && !sort.desc })}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex items-center gap-1 rounded hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {c.label}
                   <Arrow className="size-3.5 text-muted-foreground" />
@@ -54,10 +56,10 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
               </TableHead>
             );
           })}
-          {tags && <TableHead>Tags</TableHead>}
+          {tags && <TableHead>{t("files.tags")}</TableHead>}
           {menu && (
             <TableHead>
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("files.actions")}</span>
             </TableHead>
           )}
         </TableRow>
@@ -73,9 +75,9 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
             {tags && (
               <TableCell className="align-top">
                 <span className="flex gap-1">
-                  {(e.tags ?? []).map((t) => (
-                    <Badge key={t} variant="secondary">
-                      {t}
+                  {(e.tags ?? []).map((tag) => (
+                    <Badge key={tag} variant="secondary">
+                      {tag}
                     </Badge>
                   ))}
                 </span>
@@ -95,13 +97,14 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
 
 // the actions of a row behind a button, or nothing when no action can be taken
 export function RowMenu({ name, actions }) {
+  const { t } = useTranslation();
   if (!actions.length) {
     return null;
   }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${name}`} />}
+        render={<Button variant="ghost" size="icon-sm" aria-label={t("files.actionsFor", { name })} />}
       >
         <EllipsisVerticalIcon />
       </DropdownMenuTrigger>
@@ -124,7 +127,7 @@ export function Name({ entry, open, Icon }) {
       type="button"
       disabled={!open}
       onClick={open}
-      className="flex max-w-full items-center gap-2 rounded text-start enabled:cursor-pointer enabled:hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+      className="flex max-w-full items-center gap-2 rounded text-start enabled:hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
     >
       <Icon className={entry.folder ? "size-4 shrink-0 text-primary" : "size-4 shrink-0 text-muted-foreground"} />
       <span className="truncate">{base(entry.path)}</span>
@@ -144,7 +147,7 @@ export function Where({ entry, open }) {
     <button
       type="button"
       onClick={open}
-      className={`${className} cursor-pointer rounded hover:text-primary focus-visible:outline-2 focus-visible:outline-primary`}
+      className={`${className} rounded hover:text-primary focus-visible:outline-2 focus-visible:outline-primary`}
     >
       {where}
     </button>

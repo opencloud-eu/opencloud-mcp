@@ -155,6 +155,7 @@ var browsed = []string{
 	"create_space", "update_space", "disable_space", "restore_space",
 	"write_file", "create_folder", "move_item", "copy_item", "delete_item",
 	"restore_from_trash", "delete_from_trash", "empty_trash", "restore_version", "add_tags", "remove_tags",
+	"list_apps", "list_documents",
 }
 
 func TestTheToolsOfTheBrowserKeepTheModelFromRepeatingIt(t *testing.T) {
@@ -366,6 +367,35 @@ func TestASearchGivesTheViewItsFilter(t *testing.T) {
 	}
 }
 
+func TestTheViewNamesWhatALookupLookedFor(t *testing.T) {
+	cs, _ := connect(t)
+
+	got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "find_users", Arguments: map[string]any{"query": "bob"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shown, _ := got.StructuredContent.(map[string]any)
+	if found, _ := shown["people"].([]any); got.IsError || shown["query"] != "bob" || len(found) != 1 {
+		t.Errorf("what the view of find_users shows %v", got.StructuredContent)
+	}
+}
+
+func TestTheDocumentsNameTheirSpace(t *testing.T) {
+	cs, _ := connect(t)
+
+	got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_documents", Arguments: map[string]any{"space": "Docs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the browser's breadcrumb goes through the space by its name
+	shown, _ := got.StructuredContent.(map[string]any)
+	if sp, _ := shown["space"].(map[string]any); got.IsError || sp["name"] != "Docs" || sp["id"] != "storage$docs" {
+		t.Errorf("what the view of list_documents shows %v", got.StructuredContent)
+	}
+}
+
 func TestTheFiltersBecomeOneQuery(t *testing.T) {
 	cs, fake := connect(t)
 
@@ -476,6 +506,12 @@ func TestTheFileToolsWork(t *testing.T) {
 
 	if cfg, err := png.DecodeConfig(bytes.NewReader(img.Data)); err != nil || cfg.Width != 512 || cfg.Height != 256 {
 		t.Errorf("the preview is %dx%d %v, want 512x256", cfg.Width, cfg.Height, err)
+	}
+
+	// the document view shows the picture under the file's name and space
+	if shown, _ := res.StructuredContent.(map[string]any); shown["pictured"] != true || shown["path"] != "team.png" ||
+		shown["space"].(map[string]any)["name"] != "Docs" {
+		t.Errorf("what the view of a preview shows %v", res.StructuredContent)
 	}
 
 	for _, c := range []struct {
@@ -1164,7 +1200,8 @@ func TestTheSharesAreShownInTheirView(t *testing.T) {
 	const view = "ui://opencloud/shares"
 
 	for _, tool := range []string{"list_permissions", "list_space_members", "share_item", "create_link", "update_permission",
-		"set_link_password", "remove_permission", "add_space_member", "update_space_member", "remove_space_member"} {
+		"set_link_password", "remove_permission", "add_space_member", "update_space_member", "remove_space_member",
+		"get_me", "find_users", "find_groups"} {
 		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
 		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != view || !strings.HasSuffix(tools.Tools[i].Description, inView) {
 			t.Errorf("%s names no view or lets the model list the shares again: %v %q", tool, tools.Tools[i].Meta, tools.Tools[i].Description)

@@ -56,10 +56,10 @@ var toolsets = []struct {
 	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}, true},
 	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}, true},
 	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}, true},
-	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, false},
+	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, true},
 	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, true},
 	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, true},
-	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, false},
+	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, true},
 }
 
 // Toolsets are the names of the groups of tools.

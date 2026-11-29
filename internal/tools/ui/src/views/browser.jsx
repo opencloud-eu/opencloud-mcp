@@ -1,9 +1,12 @@
-// the spaces, a space, a folder, an item, search hits, the tags, the trash and the shares in one
-// view, as list_spaces, get_space, list_folder, get_item, search, list_favorites, list_tags,
-// list_trash, list_shared_with_me and list_shared_by_me give them: a host such as LibreChat shows one view at a
+// the spaces, a space, a folder, an item, search hits, the tags, the trash, the shares, the
+// documents of a space and the apps in one view, as list_spaces, get_space, list_folder, get_item,
+// search, list_favorites, list_tags, list_trash, list_shared_with_me, list_shared_by_me,
+// list_documents and list_apps give them: a host such as LibreChat shows one view at a
 // time, so a click moves within it by calling those tools through the host, when it relays them, and
-// opens OpenCloud otherwise; a change asks in a dialog of its own first
+// opens OpenCloud otherwise; a change asks in a dialog of its own first; a document is read as the
+// server's resource, which LibreChat relays without asking as it does for a tool
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { FolderPlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -16,7 +19,9 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Spinner } from "@/components/ui/spinner";
+import Apps from "@/browser/Apps";
 import Ask from "@/browser/Ask";
+import Documents from "@/browser/Documents";
 import Folder from "@/browser/Folder";
 import Hits from "@/browser/Hits";
 import Item from "@/browser/Item";
@@ -26,6 +31,7 @@ import Space from "@/browser/Space";
 import Spaces from "@/browser/Spaces";
 import Tags from "@/browser/Tags";
 import Trash from "@/browser/Trash";
+import Text from "@/shared/Text";
 import ViewFrame from "@/shared/ViewFrame";
 import { useView } from "@/shared/view";
 
@@ -39,30 +45,42 @@ const shapes = [
   ["shares", "received"],
   ["shared", "outgoing"],
   ["tags", "tags"],
+  ["documents", "documents"],
+  ["apps", "apps"],
 ];
-// an item has tags too, so it goes first
+// a document read is no tool's result; an item has tags too, so it goes before the lists
 const pageOf = (r) =>
-  typeof r.space === "string" ? "item" : (shapes.find(([list]) => Array.isArray(r[list]))?.[1] ?? "space");
+  r.read
+    ? "read"
+    : typeof r.space === "string"
+      ? "item"
+      : (shapes.find(([list]) => Array.isArray(r[list]))?.[1] ?? "space");
+
+// the resource of a document as resources.go names it, each segment escaped
+const resource = (space, path) =>
+  `opencloud:///spaces/${encodeURIComponent(space)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 // the pages that are tables, whose cells pad themselves
-const tables = ["folder", "hits", "trash", "received", "outgoing"];
+const tables = ["folder", "hits", "trash", "received", "outgoing", "documents", "apps"];
 
-// the last place of a page that is no space or folder
-const titles = { hits: "Search", tags: "Tags", trash: "Trash", received: "Shared with me", outgoing: "Shared by me" };
-
-// the breadcrumb's places up to the page, each with what opens it
-const crumbs = (page, r, nav) => {
-  const spaces = { label: "Spaces", open: nav.spaces() };
+// the breadcrumb's places up to the page, each with what opens it; a page that is no space or
+// folder ends in its title
+const crumbs = (page, r, nav, t) => {
+  const spaces = { label: t("browser.spaces"), open: nav.spaces() };
+  const title = () => ({ label: t(`browser.title.${page}`) });
   switch (page) {
     case "spaces":
-      return [{ label: "Spaces" }];
+      return [{ label: t("browser.spaces") }];
     case "space":
       return [spaces, { label: r.name }];
     case "folder":
-    case "item": {
-      // a folder has its space, an item the space's id and name
-      const [id, name] = page === "folder" ? [r.space.id, r.space.name] : [r.space, r.spaceName];
-      const parts = r.path ? r.path.split("/") : [];
+    case "item":
+    case "read": {
+      // a folder has its space, an item the space's id and name, a document read its own
+      const [id, name] =
+        page === "folder" ? [r.space.id, r.space.name] : page === "item" ? [r.space, r.spaceName] : [r.read.space.id, r.read.space.name];
+      const path = page === "read" ? r.read.path : r.path;
+      const parts = path ? path.split("/") : [];
       return [
         spaces,
         { label: name, open: nav.folder(id, "") },
@@ -70,16 +88,16 @@ const crumbs = (page, r, nav) => {
       ];
     }
     case "trash":
-      return r.space
-        ? [spaces, { label: r.space.name, open: nav.folder(r.space.id, "") }, { label: titles.trash }]
-        : [spaces, { label: titles.trash }];
+    case "documents":
+      return r.space ? [spaces, { label: r.space.name, open: nav.folder(r.space.id, "") }, title()] : [spaces, title()];
     default:
-      return [spaces, { label: titles[page] }];
+      return [spaces, title()];
   }
 };
 
 export default function Browser() {
   const { app, result, error } = useView("browser");
+  const { t } = useTranslation();
   // what a click opened in place, over the host's result
   const [opened, setOpened] = useState(null);
   const [failed, setFailed] = useState("");
@@ -92,6 +110,7 @@ export default function Browser() {
 
   const shown = opened ?? result;
   const inPlace = !!app?.getHostCapabilities()?.serverTools;
+  const reads = !!app?.getHostCapabilities()?.serverResources;
 
   // open_in_app gives a link to follow, not a page to show
   const launch = async (space, path) => {
@@ -100,12 +119,12 @@ export default function Browser() {
     try {
       const r = await app.callServerTool({ name: "open_in_app", arguments: { space, path } });
       if (r.isError || !r.structuredContent?.link) {
-        setFailed(r.content?.find((c) => c.type === "text")?.text ?? "OpenCloud gave no app to open it in.");
+        setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("browser.noApp"));
         return;
       }
       await app.openLink({ url: r.structuredContent.link });
     } catch (e) {
-      setFailed(`OpenCloud could not be reached: ${e.message}`);
+      setFailed(t("common.unreachable", { reason: e.message }));
     } finally {
       setBusy(false);
     }
@@ -117,12 +136,12 @@ export default function Browser() {
     try {
       const r = await app.callServerTool({ name, arguments: args });
       if (r.isError || !r.structuredContent) {
-        setFailed(r.content?.find((c) => c.type === "text")?.text ?? "OpenCloud gave nothing to show.");
+        setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
         return;
       }
       setOpened(r.structuredContent);
     } catch (e) {
-      setFailed(`OpenCloud could not be reached: ${e.message}`);
+      setFailed(t("common.unreachable", { reason: e.message }));
     } finally {
       setBusy(false);
     }
@@ -135,7 +154,7 @@ export default function Browser() {
     try {
       const r = await app.callServerTool({ name, arguments: args });
       if (r.isError || !r.structuredContent?.id) {
-        setFailed(r.content?.find((c) => c.type === "text")?.text ?? "OpenCloud gave nothing to show.");
+        setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
         return;
       }
       const after = r.structuredContent;
@@ -144,7 +163,26 @@ export default function Browser() {
         return { ...now, shares: now.shares.map((s) => (s.id === after.id ? after : s)) };
       });
     } catch (e) {
-      setFailed(`OpenCloud could not be reached: ${e.message}`);
+      setFailed(t("common.unreachable", { reason: e.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // a document's text, as the server's resource of it gives it
+  const read = async (space, path) => {
+    setFailed("");
+    setBusy(true);
+    try {
+      const r = await app.readServerResource({ uri: resource(space.id, path) });
+      const doc = r.contents?.find((c) => typeof c.text === "string");
+      if (!doc) {
+        setFailed(t("common.nothing"));
+        return;
+      }
+      setOpened({ read: { space, path, text: doc.text, mimeType: doc.mimeType } });
+    } catch (e) {
+      setFailed(t("browser.unreadable", { reason: e.message }));
     } finally {
       setBusy(false);
     }
@@ -158,6 +196,8 @@ export default function Browser() {
     space: (id) => (inPlace ? () => call("get_space", { space: id }) : undefined),
     folder: (space, path) => (inPlace ? () => call("list_folder", { space, path }) : undefined),
     item: (space, path) => (inPlace ? () => call("get_item", { space, path }) : undefined),
+    // space is an id and a name, the breadcrumb's
+    read: (space, path) => (reads ? () => read(space, path) : undefined),
     link: (url) => (url ? () => app.openLink({ url }) : undefined),
     app: (space, path) => (inPlace ? () => launch(space, path) : undefined),
     share: (tool, args) => (inPlace ? () => alter(tool, args) : undefined),
@@ -170,10 +210,10 @@ export default function Browser() {
   // the trash of every space has no one space to empty
   const emptyTrash =
     page === "trash" && shown.space && shown.deleted.length > 0 && nav.ask("empty", shown.space.id, shown.space.name);
-  const places = shown ? crumbs(page, shown, nav) : [];
+  const places = shown ? crumbs(page, shown, nav, t) : [];
 
   return (
-    <ViewFrame ready={!!shown} error={error} waiting="Waiting for OpenCloud...">
+    <ViewFrame ready={!!shown} error={error} waiting={t("common.waiting")}>
       <Card aria-busy={busy}>
         <CardHeader className="flex items-center justify-between gap-2">
           <Breadcrumb className="min-w-0">
@@ -186,7 +226,7 @@ export default function Browser() {
                     {last || !p.open ? (
                       <BreadcrumbPage className={last ? "font-semibold" : "text-muted-foreground"}>{p.label}</BreadcrumbPage>
                     ) : (
-                      <BreadcrumbLink render={<button type="button" className="cursor-pointer" onClick={p.open} />}>
+                      <BreadcrumbLink render={<button type="button" onClick={p.open} />}>
                         {p.label}
                       </BreadcrumbLink>
                     )}
@@ -196,17 +236,17 @@ export default function Browser() {
             </BreadcrumbList>
           </Breadcrumb>
           <div className="flex flex-none items-center gap-2">
-            {busy && <Spinner aria-label="Opening..." className="text-muted-foreground" />}
+            {busy && <Spinner aria-label={t("common.opening")} className="text-muted-foreground" />}
             {newFolder && (
               <Button variant="outline" size="sm" onClick={newFolder}>
                 <FolderPlusIcon />
-                New folder
+                {t("browser.newFolder")}
               </Button>
             )}
             {emptyTrash && (
               <Button variant="outline" size="sm" onClick={emptyTrash}>
                 <Trash2Icon />
-                Empty trash
+                {t("browser.emptyTrash")}
               </Button>
             )}
           </div>
@@ -231,6 +271,11 @@ export default function Browser() {
           {page === "tags" && <Tags tags={shown.tags} nav={nav} />}
           {page === "received" && <Received shares={shown.shares} nav={nav} />}
           {page === "outgoing" && <Outgoing shared={shown.shared} nav={nav} />}
+          {page === "documents" && <Documents shelf={shown} nav={nav} />}
+          {page === "apps" && <Apps apps={shown.apps} />}
+          {page === "read" && (
+            <Text text={shown.read.text} mimeType={shown.read.mimeType} path={shown.read.path} open={(url) => app.openLink({ url })} />
+          )}
         </CardContent>
       </Card>
       {asked && <Ask asked={asked} done={() => setAsked(null)} call={call} />}

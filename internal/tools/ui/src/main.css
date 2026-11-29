@@ -68,6 +68,11 @@
   body {
     @apply bg-transparent text-foreground;
   }
+  /* Tailwind gives a button the default cursor, every click target here points */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
   /* a card's ring lies outside its box, the frame's edge would cut it */
   #app {
     @apply p-px;

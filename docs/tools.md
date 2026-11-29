@@ -204,6 +204,8 @@ and starts each under a breadcrumb from Spaces:
 | `get_item`                 | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
 | `search`, `list_favorites` | the hits as a table, best first, each with its space and folder and the words that matched              |
 | `list_tags`                | the tags in use, each a button that searches for it                                                     |
+| `list_documents`           | the readable documents of a space as a table, each with its title, opening its details                  |
+| `list_apps`                | the apps OpenCloud opens files with as a table, with the types each opens and creates                   |
 | `list_trash`               | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
 | `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
 | `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
@@ -221,7 +223,8 @@ When that read fails, the view shows less, and the change still counts as done.
 GitHub's tables, strikethrough and task lists, other text as written, under the file's name, space
 and folder, with a button that opens it in OpenCloud. The view gets the text as the model does, cut
 at the same length, without the outline; a link in the markdown opens through the host, an image
-shows its words.
+shows its words. `preview_image` shows its picture there the same way, under the file's name, space
+and folder.
 
 `list_permissions` and `list_space_members` show who has access in `ui://opencloud/shares`, under
 the name of the file, folder or space and a button that opens it in OpenCloud: people and groups
@@ -231,7 +234,9 @@ button that copies it. Each shows its expiry. The view asks for `clipboardWrite`
 address stays to select. `share_item`, `create_link`, `update_permission`, `set_link_password`,
 `remove_permission` and the tools that add, update or remove a space member show their result there
 too: all shares and links of the item read again after the change, with the ones it made or changed
-marked by their ids in `changed`. A password never comes back, a link only says it has one.
+marked by their ids in `changed`. A password never comes back, a link only says it has one. `get_me`
+shows the user there with login, language and groups, and `find_users` and `find_groups` the people
+they found for what was looked for.
 
 `list_versions` and `list_activities` show a timeline in `ui://opencloud/history`, under the name of
 the file, folder or space, its space and folder. `list_versions` puts the file as it is now on top,
@@ -251,7 +256,10 @@ sandboxed frame, and everything it shows comes through the host from the tool's 
 host offers `serverTools`, a click moves within the view by calling the tools through the host: a
 tile opens its space with `get_space`, the breadcrumb, a folder or a hit's folder opens with
 `list_folder`, and Spaces with `list_spaces`. Otherwise a click opens OpenCloud, and a file always
-does. A row of a folder or of hits has a menu: Open in OpenCloud, and when the host offers
+does. A row of a folder, of hits or of documents has a menu: for a document the server reads as
+text, Read, when the host offers `serverResources`, which reads the document's
+[resource](#resources) and shows it in place, markdown as markdown; Open in OpenCloud, and when the
+host offers
 `serverTools`, Details, which shows the item with `get_item`, for a file Open in app, which follows
 the link `open_in_app` gives, Rename, which asks for the new name and calls `move_item`, and Delete,
 which asks first and calls `delete_item`. A folder has a New folder button then, which asks for the
@@ -265,7 +273,10 @@ the type, the tags of the hits and when it changed, and each change searches aga
 `serverTools`: Accept or Decline, and Hide or Show, by `accept_share`, `decline_share` and
 `hide_share`, and the row takes the share as the tool gives it after. Views are React components
 with shadcn/ui on the official ext-apps SDK, in OpenCloud's light or dark colors as the host's theme
-says and in the host's font; `mise run ui` builds them, see [Install](../README.md#install).
+says and in the host's font; `mise run ui` builds them, see [Install](../README.md#install). They
+speak the language of the host's `locale`, German or English, and English for any other; a date
+takes the locale as it is. A language is one file in `internal/tools/ui/src/locales`. What OpenCloud
+and the server write, like an error, an activity or a role, stays as they write it.
 
 A host shows the view to the user, but hands the model only the result's text, and the model
 lists it again below the view, a document read too. The server's instructions and the descriptions
@@ -274,8 +285,8 @@ of these tools both tell it not to, and point to a single `search` with the spac
 a view of its own.
 Both, as a host may pass either: LibreChat fetches a server's instructions only when it connects at
 its start, which it cannot for a server behind OAuth; the demo gives it their text as
-`serverInstructions` instead. LibreChat v0.8.9 asks the user before every tool a view calls and
-opens no view by itself; neither can be turned off.
+`serverInstructions` instead. LibreChat v0.8.9 asks the user before every tool a view calls, but
+not before a resource it reads, and opens no view by itself; neither can be turned off.
 
 ## Search
 

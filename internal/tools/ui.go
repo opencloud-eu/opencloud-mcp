@@ -18,16 +18,17 @@ var views embed.FS
 // appMIME is the type of an MCP Apps view, as the ext-apps SDK names it.
 const appMIME = "text/html;profile=mcp-app"
 
-// browserView shows the spaces, a space, a folder, search hits, the trash and the shares, as
-// list_spaces, get_space, list_folder, search, list_favorites, list_trash, list_shared_with_me and
-// list_shared_by_me give them, and a space or a folder after a change, in one view: a host such as LibreChat opens one view at a time, and
-// the view moves between them by calling the tools itself.
+// browserView shows the spaces, a space, a folder, an item, search hits, the tags, the trash, the
+// shares, the documents of a space and the apps as their tools give them, and a space or a folder
+// after a change, in one view: a host such as LibreChat opens one view at a time, and the view
+// moves between them by calling the tools itself.
 var browserView = &mcp.Resource{
 	URI:   "ui://opencloud/browser",
 	Name:  "browser",
 	Title: "The spaces and their files",
-	Description: "The spaces, a space, a folder, search hits, the trash or the shares, as list_spaces, get_space, list_folder, " +
-		"search, list_favorites, list_trash, list_shared_with_me and list_shared_by_me give them; a space after " +
+	Description: "The spaces, a space, a folder, search hits, the tags, the trash, the shares, the documents of a space or the apps, " +
+		"as list_spaces, get_space, list_folder, get_item, search, list_favorites, list_tags, list_trash, list_shared_with_me, " +
+		"list_shared_by_me, list_documents and list_apps give them; a space after " +
 		"create_space, update_space, disable_space or restore_space as get_space gives it, and a folder after " +
 		"write_file, create_folder, move_item, copy_item, delete_item, restore_from_trash, restore_version, add_tags or " +
 		"remove_tags, what they made or changed marked.",
@@ -35,24 +36,26 @@ var browserView = &mcp.Resource{
 }
 
 // documentView shows a document as read_file and read_section give it: markdown as markdown, any
-// other text as written.
+// other text as written; and the picture preview_image gives of a file.
 var documentView = &mcp.Resource{
 	URI:         "ui://opencloud/document",
 	Name:        "document",
 	Title:       "A document",
-	Description: "A document or a section of it, as read_file and read_section give it.",
+	Description: "A document or a section of it, as read_file and read_section give it, or the picture preview_image gives of a file.",
 	MIMEType:    appMIME,
 }
 
 // sharesView shows who has access to a file, folder or space and its links, as list_permissions
-// and list_space_members give them and every change of a share after it; people and roles read
-// differently from files, so not the browser.
+// and list_space_members give them and every change of a share after it, and the people one shares
+// with, as get_me, find_users and find_groups give them; people and roles read differently from
+// files, so not the browser.
 var sharesView = &mcp.Resource{
 	URI:   "ui://opencloud/shares",
 	Name:  "shares",
 	Title: "The shares of a file, folder or space",
 	Description: "Who has access to a file, folder or space and its links, as list_permissions and list_space_members give them, " +
-		"and after a change of a share, link or member with what it changed marked.",
+		"and after a change of a share, link or member with what it changed marked; the user as get_me gives it, and the " +
+		"users and groups find_users and find_groups find.",
 	MIMEType: appMIME,
 }
 

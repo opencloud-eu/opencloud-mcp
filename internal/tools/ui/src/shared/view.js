@@ -1,7 +1,8 @@
 // what every view shares: the connection to the host, the tool result it sends, OpenCloud's colors
-// in the host's light or dark, and the host's font, as a view brings none
+// in the host's light or dark, the host's font, as a view brings none, and the host's language
 import { applyHostFonts, useApp } from "@modelcontextprotocol/ext-apps/react";
 import { useEffect, useState } from "react";
+import i18n, { speak } from "@/shared/i18n";
 
 const root = document.documentElement;
 
@@ -28,9 +29,10 @@ const theme = (ctx) => {
 theme();
 
 // useView connects the view name to its host: result is the tool's structuredContent once it
-// comes, error what went wrong instead
+// comes, content the rest of the result, like an image, error what went wrong instead
 export const useView = (name) => {
   const [result, setResult] = useState(null);
+  const [content, setContent] = useState([]);
   const [error, setError] = useState("");
 
   const { app, error: unreachable } = useApp({
@@ -40,25 +42,31 @@ export const useView = (name) => {
     onAppCreated: (app) => {
       app.ontoolresult = (r) => {
         if (r.isError || !r.structuredContent) {
-          setError(r.content?.find((c) => c.type === "text")?.text ?? "OpenCloud gave nothing to show.");
+          setError(r.content?.find((c) => c.type === "text")?.text ?? i18n.t("common.nothing"));
           return;
         }
         setResult(r.structuredContent);
+        setContent(r.content ?? []);
       };
       // a change carries only what changed, the SDK merges it into the host context
-      app.onhostcontextchanged = () => theme(app.getHostContext());
+      app.onhostcontextchanged = () => {
+        theme(app.getHostContext());
+        speak(app.getHostContext());
+      };
     },
   });
 
   useEffect(() => {
     if (app) {
       theme(app.getHostContext());
+      speak(app.getHostContext());
     }
   }, [app]);
 
   return {
     app,
     result,
-    error: error || (unreachable ? `The view could not reach its host: ${unreachable.message}` : ""),
+    content,
+    error: error || (unreachable ? i18n.t("common.noHost", { reason: unreachable.message }) : ""),
   };
 };

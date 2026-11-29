@@ -1,4 +1,5 @@
 // how the views put a space into words: its kind, and its quota as a share, a text and whether it is nearly full
+import i18n from "@/shared/i18n";
 
 // in OpenCloud's units, which count in thousands
 export const bytes = (n) => {
@@ -11,7 +12,9 @@ export const bytes = (n) => {
   return `${i === 0 ? n : Number(n.toFixed(1))} ${units[i]}`;
 };
 
-export const kind = (type) => (type ? type[0].toUpperCase() + type.slice(1) : "");
+// a kind OpenCloud adds later keeps its own word
+export const kind = (type) =>
+  type ? i18n.t(`common.kind.${type}`, { defaultValue: type[0].toUpperCase() + type.slice(1) }) : "";
 
 // quota is null for a space without one, like the virtual Shares
 export const quota = (q) => {
@@ -23,8 +26,8 @@ export const quota = (q) => {
     share,
     text:
       q.total > 0
-        ? `${bytes(q.used ?? 0)} of ${bytes(q.total)} used (${Math.round(share * 100)}%)`
-        : `${bytes(q.used ?? 0)} used, no limit`,
+        ? i18n.t("common.quota", { used: bytes(q.used ?? 0), total: bytes(q.total), percent: Math.round(share * 100) })
+        : i18n.t("common.quotaUnlimited", { used: bytes(q.used ?? 0) }),
     // a space nine tenths full is about to refuse uploads
     full: share >= 0.9,
   };

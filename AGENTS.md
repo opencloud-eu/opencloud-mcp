@@ -60,8 +60,11 @@ The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they m
   vite-plugin-singlefile into `ui/dist/<name>.html`, which `go:embed` takes. The build is
   gitignored, so every Go task depends on `ui`.
 - `src/shared` holds what views share and is no view: `useView` (host, result, theme, font),
-  `ViewFrame` (waiting and error), `Nothing` (an empty list), `space.js`, `Quota` and `SpaceImage`
-  (a space's kind, quota and picture). A view fetches nothing, so a space's own image shows nothing there.
+  `ViewFrame` (waiting and error), `Nothing` (an empty list), `Text` (a document, markdown or not),
+  `space.js`, `Quota` and `SpaceImage` (a space's kind, quota and picture). A view fetches nothing,
+  so a space's own image shows nothing there.
+- LibreChat asks before every tool a view calls, not before a resource it reads: what a view only
+  reads goes through `readServerResource` where a resource has it, like Read of a document.
 - What lists spaces, folders or files goes into the one view `browser`, its pages in
   `src/browser`: LibreChat shows one view at a time, so a second view of the same kind would make
   the model open several. A new tool of that kind adds a page and its shape to `pageOf` in
@@ -69,6 +72,8 @@ The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they m
 - The components are shadcn/ui on Base UI (`components.json`, style base-nova) in
   `src/components/ui`, copied in and ours to change: `npx shadcn add <name>` adds one. A component
   comes with the first view that needs it. `@` is `src`, in `vite.config.js` and `jsconfig.json`.
+- A word a view shows goes through `t` of react-i18next, into `src/locales/en.json` and `de.json`
+  both; `src/shared/i18n.js` follows the host's locale, and a new language is a file and a line there.
 - `main.css` maps OpenCloud's color roles onto shadcn's variables (`--primary`, `--muted`, ...);
   the roles shadcn has no name for are Tailwind colors of their own (`bg-error-container`).
 - The colors are OpenCloud's light and dark roles: `vite.config.js` reads them from the

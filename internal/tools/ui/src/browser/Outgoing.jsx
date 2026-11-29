@@ -1,6 +1,7 @@
 // what the user shares, as list_shared_by_me gives it: each file or folder with the people it is
 // shared with, their roles, and its links
 import { FileIcon, FolderIcon, LinkIcon, LockIcon, Share2Icon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Name, Where } from "./FileTable";
@@ -9,14 +10,15 @@ import Nothing from "@/shared/Nothing";
 
 // a share in a few words: whom and the role, or the link's kind; and until when
 const Grant = ({ grant }) => {
-  const until = grant.expires && ` until ${date(grant.expires)}`;
+  const { t } = useTranslation();
+  const until = grant.expires && t("browser.until", { date: date(grant.expires) });
 
   if (grant.link) {
     const Lock = grant.link.password ? LockIcon : LinkIcon;
     return (
       <Badge variant="outline">
         <Lock />
-        {grant.link.name || `Link, ${grant.link.type}`}
+        {grant.link.name || t("browser.link", { type: grant.link.type })}
         {until}
       </Badge>
     );
@@ -31,16 +33,17 @@ const Grant = ({ grant }) => {
 };
 
 export default function Outgoing({ shared, nav }) {
+  const { t } = useTranslation();
   if (!shared?.length) {
-    return <Nothing Icon={Share2Icon}>You share nothing.</Nothing>;
+    return <Nothing Icon={Share2Icon}>{t("browser.shareNothing")}</Nothing>;
   }
 
   return (
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead>Name</TableHead>
-          <TableHead>Shared with</TableHead>
+          <TableHead>{t("files.name")}</TableHead>
+          <TableHead>{t("browser.sharedWith")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

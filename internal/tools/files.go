@@ -119,6 +119,7 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Title:       "Preview an image",
 		Description: "Show an image, or the thumbnail OpenCloud makes of a document, as an image.",
 		Annotations: readOnly("Preview an image"),
+		Meta:        withView(documentView),
 	}, t.previewImage)
 
 	add(t, s, &mcp.Tool{
@@ -241,6 +242,8 @@ type reading struct {
 	MIMEType string          `json:"mimeType,omitempty"`
 	Text     string          `json:"text"`
 	Link     string          `json:"link,omitempty"`
+	// Pictured says the result's image is a preview of the file, which the view shows for its text.
+	Pictured bool `json:"pictured,omitempty"`
 }
 
 func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, reading, error) {
@@ -526,23 +529,31 @@ func (t *tools) folderShown(ctx context.Context, c *opencloud.Client, sp openclo
 	return text(done), listing{Space: sp, Path: dir, Entries: entries, Changed: changed}, nil
 }
 
-func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in picture) (*mcp.CallToolResult, any, error) {
+func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in picture) (*mcp.CallToolResult, reading, error) {
 	size := cmp.Or(in.Size, 512)
 	if size < 32 || size > 1024 {
-		return nil, nil, fmt.Errorf("a preview is 32 to 1024 pixels, not %d", size)
+		return nil, reading{}, fmt.Errorf("a preview is 32 to 1024 pixels, not %d", size)
 	}
 
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
 	b, kind, err := c.Preview(ctx, sp, p, size)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, nil, nil
+	// the view's name, type and link; the preview says none of them
+	it, err := c.Item(ctx, sp, p)
+	if err != nil {
+		return nil, reading{}, err
+	}
+
+	out := reading{Space: sp, Path: it.Path, MIMEType: it.MIMEType, Link: it.Link, Pictured: true}
+
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, out, nil
 }
 
 // at is the client, the space and the clean path a tool's input names.

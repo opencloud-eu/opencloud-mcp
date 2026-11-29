@@ -2,6 +2,7 @@
 // what its menu does
 import {
   AppWindowIcon,
+  BookOpenTextIcon,
   ExternalLinkIcon,
   FileArchiveIcon,
   FileCodeIcon,
@@ -16,6 +17,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
+import i18n from "@/shared/i18n";
 
 export const base = (p) => p.slice(p.lastIndexOf("/") + 1);
 
@@ -33,13 +35,17 @@ const icons = [
   [/^text\/|pdf|document|word/, FileTextIcon],
 ];
 
-// a row's menu: an action whose click opens nothing is left out
+// what the server reads as text, the types of its documents in resources.go
+const readable = (p) => /\.(md|markdown|txt|csv|pdf)$/i.test(p);
+
+// a row's menu in its space, an id and a name: an action whose click opens nothing is left out
 export const actions = (e, space, nav) => [
-  { label: "Details", Icon: InfoIcon, onClick: nav.item(space, e.path) },
-  { label: "Open in OpenCloud", Icon: ExternalLinkIcon, onClick: nav.link(e.link) },
-  { label: "Open in app", Icon: AppWindowIcon, onClick: !e.folder && nav.app(space, e.path) },
-  { label: "Rename", Icon: PencilIcon, onClick: nav.ask("rename", space, e.path) },
-  { label: "Delete", Icon: Trash2Icon, onClick: nav.ask("delete", space, e.path) },
+  { label: i18n.t("files.read"), Icon: BookOpenTextIcon, onClick: !e.folder && readable(e.path) && nav.read(space, e.path) },
+  { label: i18n.t("files.details"), Icon: InfoIcon, onClick: nav.item(space.id, e.path) },
+  { label: i18n.t("common.openInOpenCloud"), Icon: ExternalLinkIcon, onClick: nav.link(e.link) },
+  { label: i18n.t("files.openInApp"), Icon: AppWindowIcon, onClick: !e.folder && nav.app(space.id, e.path) },
+  { label: i18n.t("files.rename"), Icon: PencilIcon, onClick: nav.ask("rename", space.id, e.path) },
+  { label: i18n.t("files.delete"), Icon: Trash2Icon, onClick: nav.ask("delete", space.id, e.path) },
 ];
 
 export const icon = (e) => (e.folder ? FolderIcon : (icons.find(([t]) => t.test(e.mimeType ?? ""))?.[1] ?? FileIcon));

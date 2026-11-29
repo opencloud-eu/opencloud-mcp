@@ -1,47 +1,68 @@
 // who has access to a file, folder or space and its links, as list_permissions and
 // list_space_members give them and every change of a share after it: people and groups with their
-// roles, links with their kind, each with its expiry, a link to copy, and what a change touched marked
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, LockIcon, UsersIcon } from "lucide-react";
+// roles, links with their kind, each with its expiry, a link to copy, and what a change touched
+// marked; and the people themselves, the user as get_me gives it and who find_users and find_groups
+// find, as one shares with them
+import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, LockIcon, UserSearchIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { cn } from "cn";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import i18n from "@/shared/i18n";
 import { initials, itemName, itemPlace } from "@/shared/format";
 import Nothing from "@/shared/Nothing";
 import ViewFrame from "@/shared/ViewFrame";
 import { useView } from "@/shared/view";
 
-const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
+const date = (iso) => (iso ? new Date(iso).toLocaleDateString(i18n.language, { dateStyle: "medium" }) : "");
+
+const code = { code: <code className="font-mono" /> };
 
 // a row a change made or changed stands out from the rest
 const row = (changed) => cn("flex items-center gap-3 py-2", changed && "-mx-2 rounded-md bg-primary/10 px-2");
 
-const Until = ({ expires }) => expires && <span className="text-xs text-muted-foreground">until {date(expires)}</span>;
+function Until({ expires }) {
+  const { t } = useTranslation();
+  return expires && <span className="text-xs text-muted-foreground">{t("shares.until", { date: date(expires) })}</span>;
+}
 
-function Person({ grant, changed }) {
-  const group = grant.to?.kind === "group";
+// a user or group as a row, what follows its name after it
+function Who({ who, changed, children }) {
+  const { t } = useTranslation();
+  const group = who?.kind === "group";
   return (
     <li className={row(changed)}>
       <Avatar>
-        <AvatarFallback>{group ? <UsersIcon className="size-4" /> : initials(grant.to?.name)}</AvatarFallback>
+        <AvatarFallback>{group ? <UsersIcon className="size-4" /> : initials(who?.name)}</AvatarFallback>
       </Avatar>
       <span className="grid min-w-0 flex-1">
-        <span className="truncate">{grant.to?.name}</span>
-        <span className="truncate text-xs text-muted-foreground">{group ? "Group" : grant.to?.mail || grant.to?.login}</span>
+        <span className="truncate">{who?.name}</span>
+        <span className="truncate text-xs text-muted-foreground">{group ? t("shares.group") : who?.mail || who?.login}</span>
       </span>
+      {children}
+    </li>
+  );
+}
+
+function Person({ grant, changed }) {
+  return (
+    <Who who={grant.to} changed={changed}>
       <Until expires={grant.expires} />
       {grant.role && <Badge variant="secondary">{grant.role}</Badge>}
-    </li>
+    </Who>
   );
 }
 
 // a link with its address to select, and a Copy where the host lets the view write the clipboard
 function Link({ grant, changed }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [refused, setRefused] = useState(false);
   const Icon = grant.link.password ? LockIcon : LinkIcon;
+  const label = grant.link.name ? t("shares.copy", { name: grant.link.name }) : t("shares.copyLink");
 
   const copy = async () => {
     try {
@@ -57,16 +78,16 @@ function Link({ grant, changed }) {
   return (
     <li className={row(changed)}>
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-4" aria-label={grant.link.password ? "With a password" : undefined} />
+        <Icon className="size-4" aria-label={grant.link.password ? t("shares.withPassword") : undefined} />
       </span>
       <span className="grid min-w-0 flex-1">
-        <span className="truncate">{grant.link.name || "Link"}</span>
+        <span className="truncate">{grant.link.name || t("shares.link")}</span>
         <span className="truncate font-mono text-xs text-muted-foreground select-all">{grant.link.url}</span>
       </span>
       <Until expires={grant.expires} />
       <Badge variant="outline">{grant.link.type}</Badge>
       {!refused && (
-        <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={copied ? "Copied" : `Copy ${grant.link.name || "the link"}`}>
+        <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={copied ? t("shares.copied") : label}>
           {copied ? <CheckIcon /> : <CopyIcon />}
         </Button>
       )}
@@ -83,8 +104,81 @@ function Section({ title, children }) {
   );
 }
 
+// the user as get_me gives it: login, language and groups
+function Me({ me }) {
+  const { t } = useTranslation();
+  const facts = [
+    [t("shares.login"), me.login],
+    [t("shares.language"), me.language],
+  ].filter(([, v]) => v);
+  return (
+    <Card>
+      <CardHeader className="flex items-center gap-3">
+        <Avatar size="lg">
+          <AvatarFallback>{initials(me.name)}</AvatarFallback>
+        </Avatar>
+        <div className="grid min-w-0">
+          <span className="truncate font-semibold">{me.name}</span>
+          <span className="truncate text-xs text-muted-foreground">{me.mail}</span>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+          {facts.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 truncate">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <Section title={t("shares.groups")}>
+          {me.groups?.length ? (
+            me.groups.map((g) => <Who key={g} who={{ name: g, kind: "group" }} />)
+          ) : (
+            <li className="py-2 text-muted-foreground">{t("shares.noGroup")}</li>
+          )}
+        </Section>
+      </CardContent>
+    </Card>
+  );
+}
+
+// who find_users or find_groups found
+function Found({ found }) {
+  const { t } = useTranslation();
+  return (
+    <Card>
+      <CardHeader className="grid min-w-0">
+        <span className="truncate font-semibold">{t("shares.people")}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          <Trans t={t} i18nKey="shares.matching" values={{ query: found.query }} components={code} />
+        </span>
+      </CardHeader>
+      <CardContent>
+        {found.people.length ? (
+          <ul className="divide-y divide-border">
+            {found.people.map((p) => (
+              <Who key={p.id} who={p} />
+            ))}
+          </ul>
+        ) : (
+          <Nothing Icon={UserSearchIcon}>
+            <Trans t={t} i18nKey="shares.nobody" values={{ query: found.query }} components={code} />
+          </Nothing>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Shares() {
   const { app, result, error } = useView("shares");
+  const { t } = useTranslation();
+
+  // the shares of an item carry grants, null when there are none
+  if (result && !("grants" in result)) {
+    return Array.isArray(result.people) ? <Found found={result} /> : <Me me={result} />;
+  }
 
   const grants = result?.grants ?? [];
   const changed = new Set(result?.changed ?? []);
@@ -92,7 +186,7 @@ export default function Shares() {
   const links = grants.filter((g) => g.link);
 
   return (
-    <ViewFrame ready={!!result} error={error} waiting="Waiting for OpenCloud...">
+    <ViewFrame ready={!!result} error={error} waiting={t("common.waiting")}>
       {result && (
         <Card>
           <CardHeader className="flex items-center justify-between gap-2">
@@ -102,23 +196,23 @@ export default function Shares() {
             </div>
             {result.link && (
               <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: result.link })}>
-                <ExternalLinkIcon /> Open in OpenCloud
+                <ExternalLinkIcon /> {t("common.openInOpenCloud")}
               </Button>
             )}
           </CardHeader>
           <CardContent className="grid gap-4">
             {!grants.length && (
-              <Nothing Icon={UsersIcon}>{result.path ? "It is shared with nobody." : "The space has no members."}</Nothing>
+              <Nothing Icon={UsersIcon}>{result.path ? t("shares.sharedWithNobody") : t("shares.noMembers")}</Nothing>
             )}
             {people.length > 0 && (
-              <Section title={result.path ? "People" : "Members"}>
+              <Section title={result.path ? t("shares.people") : t("shares.members")}>
                 {people.map((g) => (
                   <Person key={g.id} grant={g} changed={changed.has(g.id)} />
                 ))}
               </Section>
             )}
             {links.length > 0 && (
-              <Section title="Links">
+              <Section title={t("shares.links")}>
                 {links.map((g) => (
                   <Link key={g.id} grant={g} changed={changed.has(g.id)} />
                 ))}

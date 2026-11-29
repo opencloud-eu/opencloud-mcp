@@ -1,14 +1,16 @@
 // what happened to a file, folder or space as list_activities gives it, newest first: who, what
 // and when, each with the avatar of who did it
 import { ActivityIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Mark, Moment, Timeline } from "./Timeline";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { date, initials } from "@/shared/format";
 import Nothing from "@/shared/Nothing";
 
 export default function Activities({ history }) {
+  const { t } = useTranslation();
   if (!history.activities.length) {
-    return <Nothing Icon={ActivityIcon}>Nothing happened to it yet.</Nothing>;
+    return <Nothing Icon={ActivityIcon}>{t("history.nothingHappened")}</Nothing>;
   }
 
   return (

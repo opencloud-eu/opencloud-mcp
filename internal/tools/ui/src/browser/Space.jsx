@@ -1,4 +1,5 @@
 // a space of get_space, laid out like a space's header and details in OpenCloud's web UI
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import Quota from "@/shared/Quota";
@@ -6,11 +7,12 @@ import SpaceImage from "@/shared/SpaceImage";
 import { kind, quota } from "@/shared/space";
 
 export default function Space({ space, nav }) {
+  const { t } = useTranslation();
   const kindOf = kind(space.type);
   const use = quota(space.quota);
   const paths = [
-    ["Readme", space.readme],
-    ["Image", space.image],
+    [t("browser.readme"), space.readme],
+    [t("browser.image"), space.image],
   ].filter(([, path]) => path);
   const browse = !space.disabled && nav.folder(space.id, "");
   const open = nav.link(space.link);
@@ -28,14 +30,14 @@ export default function Space({ space, nav }) {
 
       {space.disabled && (
         <p role="status" className="rounded-lg bg-error-container px-3 py-2 text-on-error-container">
-          Disabled: its members have no access until it is restored.
+          {t("browser.disabledNote")}
         </p>
       )}
 
       <dl className="grid gap-3">
         {use && (
           <div className="grid gap-1">
-            <dt className="text-xs text-muted-foreground">Quota</dt>
+            <dt className="text-xs text-muted-foreground">{t("browser.quota")}</dt>
             <dd>
               <Quota use={use} className="font-semibold" />
             </dd>
@@ -53,10 +55,10 @@ export default function Space({ space, nav }) {
         <div className="flex justify-end gap-2">
           {browse && (
             <Button variant="outline" onClick={browse}>
-              Browse files
+              {t("browser.browse")}
             </Button>
           )}
-          {open && <Button onClick={open}>Open in OpenCloud</Button>}
+          {open && <Button onClick={open}>{t("common.openInOpenCloud")}</Button>}
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@
 // lines both share folded to their ends
 import { diffLines } from "diff";
 import { cn } from "cn";
+import { useTranslation } from "react-i18next";
 
 // lines kept around a change; a longer run of shared lines folds between them
 const around = 3;
@@ -34,29 +35,30 @@ const rowsOf = (from, to) => {
     }
     return [
       ...lines.slice(0, head),
-      { kind: "fold", text: `${lines.length - head - tail} unchanged lines` },
+      { kind: "fold", count: lines.length - head - tail },
       ...lines.slice(lines.length - tail),
     ];
   });
 };
 
 export default function Changes({ history }) {
+  const { t } = useTranslation();
   if (history.current === undefined) {
     return <pre className="text-sm break-words whitespace-pre-wrap">{history.text}</pre>;
   }
 
   if (history.text === history.current) {
-    return <p className="text-muted-foreground">This version is the same as the file now.</p>;
+    return <p className="text-muted-foreground">{t("history.same")}</p>;
   }
 
   return (
     <div className="grid gap-2">
-      <p className="text-xs text-muted-foreground">What changed from this version to the file now.</p>
+      <p className="text-xs text-muted-foreground">{t("history.changed")}</p>
       <div className="overflow-x-auto rounded-lg border font-mono text-xs">
         {rowsOf(history.text, history.current).map((row, i) =>
           row.kind === "fold" ? (
             <div key={i} className="bg-muted px-3 py-1 text-muted-foreground">
-              {row.text}
+              {t("history.unchanged", { count: row.count })}
             </div>
           ) : (
             <div key={i} className={cn("flex gap-3 px-3 whitespace-pre", marks[row.kind][1])}>

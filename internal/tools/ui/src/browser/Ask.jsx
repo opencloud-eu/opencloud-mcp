@@ -2,6 +2,7 @@
 // renamed item, or whether to delete; the host's own prompt before a tool shows only its arguments
 // as JSON
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +29,7 @@ const join = (folder, name) => (folder ? `${folder}/${name}` : name);
 
 // a name typed for a file or folder, which stays in its folder
 function Naming({ title, label, start, done, call }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(start);
   const field = useRef(null);
   const typed = name.trim();
@@ -47,10 +49,10 @@ function Naming({ title, label, start, done, call }) {
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          <Input ref={field} aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          {typed.includes("/") && <p className="text-on-error-container">A name has no slash.</p>}
+          <Input ref={field} aria-label={t("ask.name")} value={name} onChange={(e) => setName(e.target.value)} />
+          {typed.includes("/") && <p className="text-on-error-container">{t("ask.noSlash")}</p>}
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" />}>{t("common.cancel")}</DialogClose>
             <Button type="submit" disabled={!fine}>
               {label}
             </Button>
@@ -63,6 +65,7 @@ function Naming({ title, label, start, done, call }) {
 
 // whether to delete, which the user confirms
 function Deleting({ title, about, label, done, run }) {
+  const { t } = useTranslation();
   return (
     <AlertDialog open onOpenChange={(open) => !open && done()}>
       <AlertDialogContent>
@@ -71,7 +74,7 @@ function Deleting({ title, about, label, done, run }) {
           <AlertDialogDescription>{about}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={run}>
             {label}
           </AlertDialogAction>
@@ -85,6 +88,7 @@ function Deleting({ title, about, label, done, run }) {
 // item in the trash, the space's name to empty its trash; done closes it, call runs the tool that
 // answers it
 export default function Ask({ asked, done, call }) {
+  const { t } = useTranslation();
   const { kind, space, path, key } = asked;
   const run = (name, args) => {
     done();
@@ -95,8 +99,8 @@ export default function Ask({ asked, done, call }) {
     case "folder":
       return (
         <Naming
-          title="New folder"
-          label="Create"
+          title={t("ask.newFolder")}
+          label={t("ask.create")}
           start=""
           done={done}
           call={(name) => run("create_folder", { space, path: join(path, name) })}
@@ -105,8 +109,8 @@ export default function Ask({ asked, done, call }) {
     case "rename":
       return (
         <Naming
-          title={`Rename ${base(path)}`}
-          label="Rename"
+          title={t("ask.rename", { name: base(path) })}
+          label={t("ask.renameAction")}
           start={base(path)}
           done={done}
           call={(name) => run("move_item", { space, path, to: join(dir(path), name) })}
@@ -115,9 +119,9 @@ export default function Ask({ asked, done, call }) {
     case "delete":
       return (
         <Deleting
-          title={`Delete ${base(path)}?`}
-          about="It goes to the trash of its space, from where it can be restored."
-          label="Delete"
+          title={t("ask.delete", { name: base(path) })}
+          about={t("ask.deleteAbout")}
+          label={t("ask.deleteAction")}
           done={done}
           run={() => run("delete_item", { space, path })}
         />
@@ -125,9 +129,9 @@ export default function Ask({ asked, done, call }) {
     case "purge":
       return (
         <Deleting
-          title={`Delete ${base(path)} for good?`}
-          about="It leaves the trash and cannot be restored."
-          label="Delete for good"
+          title={t("ask.purge", { name: base(path) })}
+          about={t("ask.purgeAbout")}
+          label={t("ask.purgeAction")}
           done={done}
           run={() => run("delete_from_trash", { space, key })}
         />
@@ -135,9 +139,9 @@ export default function Ask({ asked, done, call }) {
     case "empty":
       return (
         <Deleting
-          title={`Empty the trash of ${path}?`}
-          about="Everything in it is deleted for good and cannot be restored."
-          label="Empty trash"
+          title={t("ask.empty", { name: path })}
+          about={t("ask.emptyAbout")}
+          label={t("ask.emptyAction")}
           done={done}
           run={() => run("empty_trash", { space })}
         />

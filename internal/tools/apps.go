@@ -11,11 +11,14 @@ import (
 )
 
 func (t *tools) appTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_apps",
 		Title:       "List the apps",
-		Description: "List the apps OpenCloud opens files with, by file type, each with its name for open_in_app.",
+		Description: "List the apps OpenCloud opens files with, by file type, each with its name for open_in_app." + inView,
 		Annotations: readOnly("List the apps"),
+		Meta:        withView(browserView),
 	}, t.listApps)
 
 	add(t, s, &mcp.Tool{

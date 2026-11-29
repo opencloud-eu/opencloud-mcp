@@ -4,6 +4,7 @@ import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cn } from "cn"
 import { ChevronRightIcon, MoreHorizontalIcon } from "lucide-react"
+import i18n from "@/shared/i18n"
 
 function Breadcrumb({
   className,
@@ -11,7 +12,7 @@ function Breadcrumb({
 }) {
   return (
     <nav
-      aria-label="breadcrumb"
+      aria-label={i18n.t("common.breadcrumb")}
       data-slot="breadcrumb"
       className={cn(className)}
       {...props}

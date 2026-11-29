@@ -1,39 +1,41 @@
 // what others share with the user, as list_shared_with_me gives it: by whom, the role, and
 // whether the user accepted or hid it, which a row's menu changes where the host relays tools
 import { CheckIcon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, InboxIcon, XIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import Nothing from "@/shared/Nothing";
 import { RowMenu } from "./FileTable";
 
-const status = (r) => (r.hidden ? "Hidden" : r.accepted ? "Accepted" : "Not accepted");
+const status = (r) => (r.hidden ? "hidden" : r.accepted ? "accepted" : "notAccepted");
 
 // decline takes an accepted share out of the user's shares and does nothing to one not accepted
-const actions = (r, nav) =>
+const actions = (r, nav, t) =>
   [
     r.accepted
-      ? { label: "Decline", Icon: XIcon, onClick: nav.share("decline_share", { share: r.id }) }
-      : { label: "Accept", Icon: CheckIcon, onClick: nav.share("accept_share", { share: r.id }) },
+      ? { label: t("browser.decline"), Icon: XIcon, onClick: nav.share("decline_share", { share: r.id }) }
+      : { label: t("browser.accept"), Icon: CheckIcon, onClick: nav.share("accept_share", { share: r.id }) },
     r.hidden
-      ? { label: "Show", Icon: EyeIcon, onClick: nav.share("hide_share", { share: r.id, hidden: false }) }
-      : { label: "Hide", Icon: EyeOffIcon, onClick: nav.share("hide_share", { share: r.id, hidden: true }) },
+      ? { label: t("browser.show"), Icon: EyeIcon, onClick: nav.share("hide_share", { share: r.id, hidden: false }) }
+      : { label: t("browser.hide"), Icon: EyeOffIcon, onClick: nav.share("hide_share", { share: r.id, hidden: true }) },
   ].filter((a) => a.onClick);
 
 export default function Received({ shares, nav }) {
+  const { t } = useTranslation();
   if (!shares?.length) {
-    return <Nothing Icon={InboxIcon}>Nothing is shared with you.</Nothing>;
+    return <Nothing Icon={InboxIcon}>{t("browser.nothingShared")}</Nothing>;
   }
 
   return (
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead>Name</TableHead>
-          <TableHead>Shared by</TableHead>
-          <TableHead>Role</TableHead>
-          <TableHead>Status</TableHead>
+          <TableHead>{t("files.name")}</TableHead>
+          <TableHead>{t("browser.sharedBy")}</TableHead>
+          <TableHead>{t("browser.role")}</TableHead>
+          <TableHead>{t("browser.status")}</TableHead>
           <TableHead>
-            <span className="sr-only">Actions</span>
+            <span className="sr-only">{t("files.actions")}</span>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -51,10 +53,10 @@ export default function Received({ shares, nav }) {
               <TableCell className="text-muted-foreground">{r.by}</TableCell>
               <TableCell className="text-muted-foreground">{r.role}</TableCell>
               <TableCell>
-                <Badge variant={r.accepted && !r.hidden ? "secondary" : "outline"}>{status(r)}</Badge>
+                <Badge variant={r.accepted && !r.hidden ? "secondary" : "outline"}>{t(`browser.${status(r)}`)}</Badge>
               </TableCell>
               <TableCell className="w-0 py-1">
-                <RowMenu name={r.name} actions={actions(r, nav)} />
+                <RowMenu name={r.name} actions={actions(r, nav, t)} />
               </TableCell>
             </TableRow>
           );
