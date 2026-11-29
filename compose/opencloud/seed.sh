@@ -1,12 +1,14 @@
 #!/bin/sh
 # the demo's people, groups, spaces and files, made once by admin beside the running server, with
 # what alice does herself made as alice; the opencloud CLI only reaches the services from inside
-# this container. The files are the tree next to this script, a folder per space; a space that is
-# there already is left as it is.
+# this container. CI runs it from outside with SEED_CLOUD and admin's password in
+# SEED_ADMIN_PASSWORD, by basic auth, where ci.sh gave every other user the password demo. The files
+# are the tree next to this script, a folder per space; a space that is there already is left as it
+# is.
 set -eu
 
-cloud=http://localhost:9200
-seed=/etc/opencloud-demo/seed
+cloud=${SEED_CLOUD:-http://localhost:9200}
+seed=$(dirname "$0")/seed
 manager=312c0871-5ef7-4b3a-85b6-0e4074c64049
 space_editor=58c63c02-1d89-4572-916a-870abc5a1b7d
 space_viewer=a8d5fe5e-96e3-418d-825b-534dbdf22b99
@@ -19,8 +21,13 @@ field() { grep -o "\"$1\":\"[^\"]*\"" | head -n 1 | cut -d '"' -f 4; }
 
 until curl -fs -o /dev/null "$cloud/status.php"; do sleep 2; done
 
-# a token of the user for ten minutes
+# a token of the user for ten minutes, or the password CI signs in with
 token_of() {
+  if [ -n "${SEED_ADMIN_PASSWORD:-}" ]; then
+    if [ "$1" = admin ]; then echo "$SEED_ADMIN_PASSWORD"; else echo demo; fi
+    return
+  fi
+
   t=''
   until [ -n "$t" ]; do
     t=$(opencloud auth-app create --user-name "$1" --expiration 10m 2>/dev/null | sed -n 's/^ *token: //p') || true

@@ -4,3 +4,4 @@ tmp/
 node_modules/
 # built by mise run ui
 /internal/tools/ui/dist/
+dist/

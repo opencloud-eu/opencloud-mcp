@@ -2,6 +2,8 @@
 go = "1.27.4"
 golangci-lint = "2.15.0"
 node = "24.22.3"
+# for the MCP bundle only, mise run mcpb
+"npm:@anthropic-ai/mcpb" = "2.1.2"
 
 [tasks.ui]
 description = "the MCP Apps views: each component of internal/tools/ui/src/views built by Vite into one HTML file, which go:embed takes"
@@ -55,6 +57,50 @@ run = "docker compose logs --no-log-prefix app-tokens | grep '^export ' | tail -
 [tasks."demo:reset"]
 description = "the demo down, its data and its image of this server deleted, for a start from scratch"
 run = "docker compose down --remove-orphans --volumes --rmi local"
+
+[tasks.tidy]
+description = "fails when go.mod or go.sum are not tidy"
+run = "go mod tidy -diff"
+
+[tasks.dist]
+description = "the release binaries for Linux, macOS and Windows on amd64 and arm64 in dist/, VERSION names them"
+depends = ["ui"]
+env = { CGO_ENABLED = "0" }
+run = '''
+version=${VERSION:-dev}
+rm -rf dist
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+  os=${target%/*} arch=${target#*/} ext=
+  [ "$os" = windows ] && ext=.exe
+  GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${version#v}" \
+    -o "dist/opencloud-mcp-$version-$os-$arch$ext" ./cmd/opencloud-mcp
+done
+'''
+
+[tasks.mcpb]
+description = "the MCP bundle for Claude Desktop in dist/, one for every platform, from the binaries of dist"
+depends = ["dist"]
+run = '''
+version=${VERSION:-dev}
+semver=${version#v}
+[ "$semver" = dev ] && semver=0.0.0-dev
+stage=dist/mcpb
+rm -rf "$stage"
+mkdir -p "$stage/server"
+for target in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
+  cp "dist/opencloud-mcp-$version-$target" "$stage/server/opencloud-mcp-$target"
+done
+# Windows on ARM runs the amd64 binary in emulation; a bundle cannot choose by architecture
+cp "dist/opencloud-mcp-$version-windows-amd64.exe" "$stage/server/opencloud-mcp.exe"
+cp mcpb/opencloud-mcp "$stage/server/opencloud-mcp"
+chmod 755 "$stage"/server/opencloud-mcp*
+sed "s/@VERSION@/$semver/" mcpb/manifest.json > "$stage/manifest.json"
+mcpb validate "$stage/manifest.json"
+# the launcher finds the binary of this machine
+"$stage/server/opencloud-mcp" --version
+mcpb pack "$stage" "dist/opencloud-mcp-$version.mcpb"
+rm -rf "$stage"
+'''
 
 [tasks.lint]
 description = "go vet and golangci-lint"

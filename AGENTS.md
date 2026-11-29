@@ -51,7 +51,19 @@ The release is pinned in several places that move together:
 
 Then `mise run demo:reset`, `mise run demo` and, beside it, `mise run test:live`.
 
-The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they move together.
+The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they move together. CI
+takes Go and golangci-lint from `mise.toml` too, through the `jdxcode/mise` image of `.woodpecker/`.
+
+## CI and releases
+
+Woodpecker runs `.woodpecker/` with the mise tasks. On every PR and push to main: `test` (tidy,
+lint, unit and live tests, the live ones against `opencloud-rolling:daily`), and beside it `build`
+and `container`, which builds the image for amd64 and arm64 without pushing it. `release` keeps
+the next-release PR of ready-release-go up to date on main, and on its tag puts the binaries of
+`mise run dist` and the MCP bundle of `mise run mcpb` (`mcpb/`) on the GitHub release; on the
+same tag `container` pushes the image to Docker Hub and Quay. A tag runs nothing else: everything
+reaches main through a tested PR. The PR title and its `Type:*` label are the changelog entry
+(`release-config.ts`).
 
 ## Views (MCP Apps)
 

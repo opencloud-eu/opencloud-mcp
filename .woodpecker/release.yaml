@@ -1,0 +1,48 @@
+# a push to main updates the next-release PR, whose merge tags the release; the tag builds the
+# binaries and puts them on the GitHub release. No tests here: everything reaches main through a
+# tested PR, and a flaky test must not hold a release back.
+when:
+  - event: push
+    branch: ${CI_REPO_DEFAULT_BRANCH}
+  - event: tag
+
+steps:
+  - name: release-helper
+    image: woodpeckerci/plugin-ready-release-go:latest
+    settings:
+      git_email: devops@opencloud.eu
+      forge_type: github
+      forge_token:
+        from_secret: github_token
+    when:
+      - event: push
+
+  - name: binaries
+    image: docker.io/jdxcode/mise:2026.10.25-debian
+    environment:
+      HTTP_PROXY:
+        from_secret: ci_http_proxy
+      HTTPS_PROXY:
+        from_secret: ci_http_proxy
+      MISE_TRUSTED_CONFIG_PATHS: ${CI_WORKSPACE}
+      # Go and the tools of the bundle only, auto-install would add golangci-lint
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
+    commands:
+      - mise install go node npm:@anthropic-ai/mcpb
+      # the binaries of dist, and the MCP bundle for Claude Desktop made of them
+      - VERSION=$${CI_COMMIT_TAG} mise run mcpb
+    when:
+      - event: tag
+
+  # the release helper made the release with its notes; this adds the binaries and their checksums
+  - name: github-release
+    image: woodpeckerci/plugin-release
+    settings:
+      api_key:
+        from_secret: github_token
+      files:
+        - dist/*
+      checksum:
+        - sha256
+    when:
+      - event: tag
