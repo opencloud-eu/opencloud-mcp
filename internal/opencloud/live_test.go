@@ -349,6 +349,8 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		{kql.Filter{Type: "text/markdown"}, []string{"plan.md"}},
 		{kql.Filter{Type: "document"}, []string{"archive/old.txt", "budget.txt", "plan.md"}},
 		{kql.Filter{Words: "PLAN"}, []string{"plan.md"}},
+		// each word on its own, in any order: as one phrase it finds nothing
+		{kql.Filter{Words: "txt budget"}, []string{"budget.txt"}},
 		{kql.Filter{Tags: []string{tag}}, []string{"budget.txt"}},
 		// a folder's size is that of all in it
 		{kql.Filter{Larger: 100}, []string{"", "budget.txt"}},

@@ -48,7 +48,7 @@ func (t *tools) searchTools(s *mcp.Server) {
 type (
 	query struct {
 		Space          string   `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
-		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
+		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, each of them, like restore snapshot"`
 		KQL            string   `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
 		Folder         string   `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
 		Tags           []string `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`

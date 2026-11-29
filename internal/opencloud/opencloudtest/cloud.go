@@ -750,6 +750,8 @@ func (c *Cloud) propfind(w http.ResponseWriter, r *http.Request, s *space, p str
 var (
 	namePattern    = regexp.MustCompile(`name:"\*([^"]*)\*"`)
 	contentPattern = regexp.MustCompile(`content:"([^"]*)"`)
+	// a word of the search tool, by name or text; every one must match
+	wordPattern = regexp.MustCompile(`\(name:"\*([^"]*)\*" OR content:"([^"]*)"\)`)
 )
 
 // search answers a search-files REPORT in the spaces: a file matches when its name holds the name
@@ -793,12 +795,24 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 
 	m.onlyFavorites = strings.Contains(rep.Search.Pattern, "is:favorite")
 
-	if g := namePattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-		m.name = strings.ToLower(g[1])
+	for _, g := range wordPattern.FindAllStringSubmatch(rep.Search.Pattern, -1) {
+		m.words = append(m.words, word{strings.ToLower(g[1]), strings.ToLower(g[2])})
 	}
 
-	if g := contentPattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-		m.content = strings.ToLower(g[1])
+	if len(m.words) == 0 {
+		var w word
+
+		if g := namePattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
+			w.name = strings.ToLower(g[1])
+		}
+
+		if g := contentPattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
+			w.content = strings.ToLower(g[1])
+		}
+
+		if w != (word{}) {
+			m.words = []word{w}
+		}
 	}
 
 	m.out.WriteString(`<?xml version="1.0" encoding="UTF-8"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
@@ -826,9 +840,12 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 	_, _ = io.WriteString(w, m.out.String())
 }
 
+// word is a term of the search, found in a name or a text.
+type word struct{ name, content string }
+
 // matcher writes the search's results as it walks the spaces.
 type matcher struct {
-	name, content string
+	words         []word
 	onlyFavorites bool
 	favorites     map[string]bool
 	limit, found  int
@@ -846,22 +863,31 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 	}
 
 	favorite := m.favorites[fileID(s.id, p)]
-	byName := m.name != "" && strings.Contains(strings.ToLower(info.Name()), m.name)
-	byText := m.content != "" && strings.Contains(strings.ToLower(text), m.content)
-	every := m.onlyFavorites && m.name == "" && m.content == ""
+	name, text := strings.ToLower(info.Name()), strings.ToLower(text)
+	// OpenCloud marks every word it finds in the text
+	var marks []string
 
-	if (!byName && !byText && !every) || (m.onlyFavorites && !favorite) {
+	for _, w := range m.words {
+		byName := w.name != "" && strings.Contains(name, w.name)
+		byText := w.content != "" && strings.Contains(text, w.content)
+
+		if !byName && !byText {
+			return nil
+		}
+
+		if byText {
+			marks = append(marks, "<mark>"+w.content+"</mark>")
+		}
+	}
+
+	highlights := strings.Join(marks, " ")
+
+	if (len(m.words) == 0 && !m.onlyFavorites) || (m.onlyFavorites && !favorite) {
 		return nil
 	}
 
 	m.found++
 	href := (&url.URL{Path: "/dav/spaces/" + s.id + p}).EscapedPath()
-	highlights := ""
-
-	if byText {
-		highlights = "<mark>" + m.content + "</mark>"
-	}
-
 	fmt.Fprintf(&m.out, `<d:response><d:href>%s</d:href><d:propstat><d:prop><oc:name>%s</oc:name><d:getcontentlength>%d</d:getcontentlength>`+
 		`<d:resourcetype></d:resourcetype><oc:fileid>%s</oc:fileid><oc:favorite>%s</oc:favorite><oc:score>1</oc:score><oc:highlights>%s</oc:highlights>`+
 		`</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`,

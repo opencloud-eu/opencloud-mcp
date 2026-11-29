@@ -342,7 +342,12 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 		t.Errorf("search %q", out)
 	}
 
-	if out, _ := call(t, cs, "search", map[string]any{"space": "Docs", "query": "nothing like it"}); out != `Nothing in Docs matches (name:"*nothing like it*" OR content:"nothing like it").` {
+	// each word on its own, in any order
+	if out, _ := call(t, cs, "search", map[string]any{"space": "Docs", "query": "md install"}); !strings.Contains(out, "guides/install.md") || strings.Contains(out, "restore.md") {
+		t.Errorf("by words %q", out)
+	}
+
+	if out, _ := call(t, cs, "search", map[string]any{"space": "Docs", "query": "nothing like it"}); out != `Nothing in Docs matches (name:"*nothing*" OR content:"nothing") AND (name:"*like*" OR content:"like") AND (name:"*it*" OR content:"it").` {
 		t.Errorf("no hits %q", out)
 	}
 
@@ -352,7 +357,7 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 	}
 
 	// without a space it looks in every space, and says whose each hit is
-	if out, _ := call(t, cs, "search", map[string]any{"query": "own note"}); out != "Alice: mine.md: <mark>own note</mark>\n" {
+	if out, _ := call(t, cs, "search", map[string]any{"query": "own note"}); out != "Alice: mine.md: <mark>own</mark> <mark>note</mark>\n" {
 		t.Errorf("across spaces %q", out)
 	}
 

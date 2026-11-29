@@ -324,7 +324,7 @@ on both of its engines, bleve and OpenSearch, joined by `AND`:
 
 | Input                             | Term                                                           |
 | --------------------------------- | -------------------------------------------------------------- |
-| `query`                           | `(name:"*words*" OR content:"words")`                          |
+| `query`                           | `(name:"*word*" OR content:"word")` for each word              |
 | `kql`                             | `(the query)`, as it is                                        |
 | `folder`                          | `path:"./folder"`, the folder and below                        |
 | `tags`                            | `tag:("tag")` for each                                         |
