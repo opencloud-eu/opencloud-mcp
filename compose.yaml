@@ -247,6 +247,9 @@ configs:
       # LibreChat runs MCP Apps only from an origin other than the chat's
       mcpAppSandbox:
         url: http://sandbox.localhost/api/mcp/sandbox
+        # LibreChat keeps 3 views open by default and asks to close one for the next; 32 is the
+        # most it takes
+        maxActiveViews: 32
       mcpServers:
         opencloud:
           type: streamable-http
