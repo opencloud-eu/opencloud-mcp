@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -97,6 +98,7 @@ func New(opts Options) *mcp.Server {
 		SubscribeHandler:   t.subscribe,
 		CompletionHandler:  t.complete,
 		UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil },
+		SetCacheable:       cacheable,
 	})
 	t.server = s
 
@@ -196,6 +198,28 @@ type tools struct {
 	viewed bool
 }
 
+// unchanged is how long a client may keep what changes only with a new server: the tools, the
+// instructions, the views and the query guide; a restart with other flags shows within it
+const unchanged = 5 * time.Minute
+
+// cacheable sets the cache hints of a result: private throughout, as the tools and instructions
+// follow the client's capabilities and the rest is a user's own; a user's documents and listings
+// are stale at once
+func cacheable(_ context.Context, req mcp.Request, c *mcp.Cacheable) {
+	c.CacheScope = "private"
+	c.TTLMs = 0
+
+	switch r := req.(type) {
+	case *mcp.ListToolsRequest, *mcp.ListPromptsRequest, *mcp.ListResourceTemplatesRequest,
+		*mcp.ServerRequest[*mcp.DiscoverParams]:
+		c.TTLMs = int(unchanged.Milliseconds())
+	case *mcp.ReadResourceRequest:
+		if r.Params != nil && !strings.HasPrefix(r.Params.URI, uriPrefix) {
+			c.TTLMs = int(unchanged.Milliseconds())
+		}
+	}
+}
+
 // middleware answers resources/list for the request's user, whose documents are not resources
 // added to the server, watches the spaces while a subscriptions/listen is open, names the
 // server's tools in every tool result, and gives a client that shows no views neither the
@@ -228,7 +252,13 @@ func (t *tools) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 
 			return res, err
 		case *mcp.ListResourcesRequest:
-			return t.listResources(ctx, r)
+			// answered here, so past the go-sdk's SetCacheable
+			res, err := t.listResources(ctx, r)
+			if res != nil {
+				cacheable(ctx, r, &res.Cacheable)
+			}
+
+			return res, err
 		case *mcp.CallToolRequest:
 			res, err := next(ctx, method, req)
 			if out, ok := res.(*mcp.CallToolResult); ok && out != nil {

@@ -177,6 +177,9 @@ the folder up to the typed path's last `/`.
 - A client can notice changes cheaply without a listen: the `etag` of a space in `list_spaces` and
   `list_documents` moves with anything inside it, and each resource's `size` and `lastModified`
   move with the document.
+- The cache hints of 2026-07-28 (`ttlMs`, `cacheScope`) are `private` on every result. The tool
+  and template lists, `server/discover`, the views and the query guide may be kept for five
+  minutes; the documents and `resources/list` are stale at once.
 
 The older `resources/subscribe` is answered, but the stateless server has no stream to tell a
 change on; a client of that revision re-reads.

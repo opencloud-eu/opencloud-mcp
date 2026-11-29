@@ -1920,3 +1920,53 @@ func TestALongDocumentIsCutWithItsOutline(t *testing.T) {
 		t.Errorf("section %q", out)
 	}
 }
+
+func TestTheCacheHintsKeepTheUsersDataPrivate(t *testing.T) {
+	cs, _ := connect(t)
+	ctx := t.Context()
+	keep := int(unchanged.Milliseconds())
+
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	docs, err := cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var doc string
+
+	for _, r := range docs.Resources {
+		if strings.HasPrefix(r.URI, uriPrefix) {
+			doc = r.URI
+
+			break
+		}
+	}
+
+	read, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: doc})
+	if err != nil {
+		t.Fatalf("%s: %v", doc, err)
+	}
+
+	view, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: browserView.URI})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for what, c := range map[string]struct {
+		got  mcp.Cacheable
+		keep int
+	}{
+		"tools/list":          {tools.Cacheable, keep},
+		"resources/list":      {docs.Cacheable, 0},
+		"a document":          {read.Cacheable, 0},
+		"the view's document": {view.Cacheable, keep},
+	} {
+		if c.got.CacheScope != "private" || c.got.TTLMs != c.keep {
+			t.Errorf("%s is %+v, want private for %d ms", what, c.got, c.keep)
+		}
+	}
+}
