@@ -505,8 +505,9 @@ func receivedLine(r opencloud.Received) string {
 		fmt.Fprintf(&b, ", %s", r.Role)
 	}
 
+	// the mountpoint space of the same name holds a shared file as its root, which a path misses
 	if r.Accepted {
-		b.WriteString(", accepted")
+		b.WriteString(", accepted, in the space Shares as " + r.Name)
 	} else {
 		b.WriteString(", not accepted")
 	}

@@ -706,9 +706,9 @@ func TestAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 			"The link " + link + " of guides in Docs has the new password."},
 		{bob, "decline_share", map[string]any{"share": "install.md"}, "install.md from Alice Example, Can view, not accepted, share shares-jail!" + share + "."},
 		{bob, "decline_share", map[string]any{"share": "install.md"}, "install.md from Alice Example, Can view, not accepted, share shares-jail!" + share + "."},
-		{bob, "accept_share", map[string]any{"share": "shares-jail!" + share}, "install.md from Alice Example, Can view, accepted, share shares-jail!" + share + "."},
-		{bob, "hide_share", map[string]any{"share": "install.md", "hidden": true}, "install.md from Alice Example, Can view, accepted, hidden, share shares-jail!" + share + "."},
-		{bob, "list_shared_with_me", map[string]any{}, "install.md from Alice Example, Can view, accepted, hidden, share shares-jail!" + share + "\n"},
+		{bob, "accept_share", map[string]any{"share": "shares-jail!" + share}, "install.md from Alice Example, Can view, accepted, in the space Shares as install.md, share shares-jail!" + share + "."},
+		{bob, "hide_share", map[string]any{"share": "install.md", "hidden": true}, "install.md from Alice Example, Can view, accepted, in the space Shares as install.md, hidden, share shares-jail!" + share + "."},
+		{bob, "list_shared_with_me", map[string]any{}, "install.md from Alice Example, Can view, accepted, in the space Shares as install.md, hidden, share shares-jail!" + share + "\n"},
 		{alice, "list_shared_by_me", map[string]any{"only": "links"}, "guides in Docs:\n  an edit link https://cloud.example.com/s/" + link + ` named "Renamed", with a password, permission ` + link + "\n"},
 		{alice, "remove_permission", map[string]any{"space": "Docs", "path": "guides", "permission": link}, "Removed " + link + " of guides in Docs."},
 	}

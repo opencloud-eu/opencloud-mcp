@@ -797,6 +797,16 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Errorf("no share received named %s in %+v", name, theirs)
 	}
 
+	// an accepted share is read in the Shares space under its name, as list_shared_with_me says
+	shares, err := other.Space(t.Context(), "Shares")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text, err := other.Read(t.Context(), shares, name); err != nil || string(text) != "# Shared" {
+		t.Errorf("reading the share in %+v: %q %v", shares, text, err)
+	}
+
 	if _, err := other.Hide(t.Context(), name, true); err != nil {
 		t.Fatal(err)
 	}
