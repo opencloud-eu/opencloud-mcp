@@ -36,6 +36,8 @@ export function HistoryView({ app, can, result, error }) {
   // the notifications left after a dismissal in place, over the host's result
   const [opened, setOpened] = useState(null);
   const [failed, setFailed] = useState("");
+  // a call the host did not run, which leaves the page as it was
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
   // a new result of the host replaces whatever was changed in place
@@ -51,10 +53,12 @@ export function HistoryView({ app, can, result, error }) {
   // the host asks the user before dismiss_notifications, as it changes something
   const dismiss = async (id) => {
     setFailed("");
+    setNote("");
     setBusy(true);
     try {
       const r = await app.callServerTool({ name: "dismiss_notifications", arguments: { ids: [id] } });
       if (notRun(r)) {
+        setNote(t("common.notRun"));
         return;
       }
       if (r.isError || !r.structuredContent) {
@@ -96,6 +100,11 @@ export function HistoryView({ app, can, result, error }) {
             {failed && (
               <p role="alert" className="rounded-lg bg-error-container px-3 py-2 text-on-error-container">
                 {failed}
+              </p>
+            )}
+            {note && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {note}
               </p>
             )}
             <Page history={shown} dismiss={can("dismiss_notifications") && dismiss} />

@@ -2,6 +2,7 @@
   "common": {
     "nothing": "OpenCloud gave nothing to show.",
     "noHost": "The view could not reach its host: {{reason}}",
+    "notRun": "Not run.",
     "unreachable": "OpenCloud could not be reached: {{reason}}",
     "waiting": "Waiting for OpenCloud...",
     "opening": "Opening...",

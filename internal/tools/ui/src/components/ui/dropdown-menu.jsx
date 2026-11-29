@@ -22,6 +22,33 @@ function DropdownMenuTrigger({
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
+// a view's frame grows with the document's flow, and a popup positioned over it is not part of
+// that: while the menu is open the body reaches below it, so the host makes the frame taller; a
+// ref of the popup, which is there only while the menu is open
+function room(el) {
+  const body = document.body
+  let frame = 0
+  const measure = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      // scrollHeight is the whole list, the popup itself is cut to the room it has
+      const top = el.getBoundingClientRect().top + window.scrollY
+      body.style.minHeight = `${Math.ceil(top + el.scrollHeight + 8)}px`
+    })
+  }
+  measure()
+  // a taller frame moves the popup and lets it grow, which needs another measure
+  const seen = new ResizeObserver(measure)
+  seen.observe(el)
+  window.addEventListener("resize", measure)
+  return () => {
+    cancelAnimationFrame(frame)
+    seen.disconnect()
+    window.removeEventListener("resize", measure)
+    body.style.minHeight = ""
+  }
+}
+
 function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
@@ -40,6 +67,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
       >
         <MenuPrimitive.Popup
+          ref={room}
           data-slot="dropdown-menu-content"
           className={cn("z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95", className )}
           {...props}

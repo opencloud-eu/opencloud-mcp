@@ -2,6 +2,7 @@
   "common": {
     "nothing": "OpenCloud hat nichts zum Anzeigen geliefert.",
     "noHost": "Die Ansicht hat ihren Host nicht erreicht: {{reason}}",
+    "notRun": "Nicht ausgeführt.",
     "unreachable": "OpenCloud war nicht erreichbar: {{reason}}",
     "waiting": "Warte auf OpenCloud...",
     "opening": "Wird geöffnet...",

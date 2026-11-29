@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import i18n from "@/shared/i18n";
 import { BrowserView, crumbs, pageOf, resource } from "@/views/browser";
 import { HistoryView } from "@/views/history";
@@ -147,15 +147,26 @@ describe("the browser", () => {
     await screen.findByText("guides");
   });
 
+  test("makes room below for an open menu", async () => {
+    // jsdom has no ResizeObserver and lays nothing out to observe
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    onTestFinished(() => vi.unstubAllGlobals());
+    show("search");
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("filter.type") }));
+    await screen.findByRole("menu");
+    await waitFor(() => expect(document.body.style.minHeight).not.toBe(""));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(document.body.style.minHeight).toBe(""));
+  });
+
   // a host's answer to a call the user cancelled
-  test("keeps its page and says nothing when the host does not run a call", async () => {
+  test("keeps its page and says only that when the host does not run a call", async () => {
     const app = host();
     app.callServerTool.mockResolvedValue({ content: [], isError: true });
     show("read_file", app);
     const r = results.read_file.structuredContent;
     fireEvent.click(screen.getByRole("button", { name: r.space.name }));
-    await waitFor(() => expect(app.callServerTool).toHaveBeenCalled());
-    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    await screen.findByText(i18n.t("common.notRun"));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: r.space.name })).toBeTruthy();
   });

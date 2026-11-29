@@ -106,6 +106,8 @@ export function BrowserView({ app, can, result, content, error }) {
   // what a click opened in place, over the host's result
   const [opened, setOpened] = useState(null);
   const [failed, setFailed] = useState("");
+  // a call the host did not run, which leaves the page as it was
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   // the dialog a click opened, asking before a change
   const [asked, setAsked] = useState(null);
@@ -119,10 +121,12 @@ export function BrowserView({ app, can, result, content, error }) {
   // open_in_app gives a link to follow, not a page to show
   const launch = async (space, path) => {
     setFailed("");
+    setNote("");
     setBusy(true);
     try {
       const r = await app.callServerTool({ name: "open_in_app", arguments: { space, path } });
       if (notRun(r)) {
+        setNote(t("common.notRun"));
         return;
       }
       if (r.isError || !r.structuredContent?.link) {
@@ -139,10 +143,12 @@ export function BrowserView({ app, can, result, content, error }) {
 
   const call = async (name, args) => {
     setFailed("");
+    setNote("");
     setBusy(true);
     try {
       const r = await app.callServerTool({ name, arguments: args });
       if (notRun(r)) {
+        setNote(t("common.notRun"));
         return;
       }
       if (r.isError || !r.structuredContent) {
@@ -160,10 +166,12 @@ export function BrowserView({ app, can, result, content, error }) {
   // accept_share, decline_share and hide_share give the share as it is after, which takes its row
   const alter = async (name, args) => {
     setFailed("");
+    setNote("");
     setBusy(true);
     try {
       const r = await app.callServerTool({ name, arguments: args });
       if (notRun(r)) {
+        setNote(t("common.notRun"));
         return;
       }
       if (r.isError || !r.structuredContent?.id) {
@@ -185,6 +193,7 @@ export function BrowserView({ app, can, result, content, error }) {
   // a document's text, as the server's resource of it gives it
   const read = async (space, path) => {
     setFailed("");
+    setNote("");
     setBusy(true);
     try {
       const r = await app.readServerResource({ uri: resource(space.id, path) });
@@ -284,6 +293,11 @@ export function BrowserView({ app, can, result, content, error }) {
               className={`rounded-lg bg-error-container px-3 py-2 text-on-error-container ${tables.includes(page) ? "mx-2" : ""}`}
             >
               {failed}
+            </p>
+          )}
+          {note && (
+            <p role="status" className="px-2 text-sm text-muted-foreground">
+              {note}
             </p>
           )}
           {page === "spaces" && <Spaces spaces={shown.spaces} nav={nav} />}

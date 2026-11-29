@@ -32,8 +32,8 @@ theme();
 const offeredKey = "opencloud.eu/tools";
 
 // a call the host did not run, as when the user cancelled it, comes back as an error without a
-// word, the server's errors always say what failed; a view leaves its page as it was, the host
-// says why if anything
+// word, the server's errors always say what failed; a view leaves its page as it was and says
+// only that, the host says why if anything
 export const notRun = (r) => r.isError && !r.content?.some((c) => c.type === "text" && c.text);
 
 // useView connects the view name to its host: result is the tool's structuredContent once it
