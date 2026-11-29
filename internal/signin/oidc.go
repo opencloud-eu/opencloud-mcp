@@ -30,6 +30,9 @@ type OIDCConfig struct {
 	// exchange a person's token for one with OpenCloud's audience.
 	ClientID     string
 	ClientSecret opencloud.Secret
+	// Scopes are what an MCP client asks the provider for, openid, profile and email when empty;
+	// the exchange keeps them, so they must bring every claim OpenCloud reads.
+	Scopes []string
 	// HTTPClient reaches the provider; http.DefaultClient when nil.
 	HTTPClient *http.Client
 }
@@ -54,6 +57,10 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = http.DefaultClient
+	}
+
+	if len(cfg.Scopes) == 0 {
+		cfg.Scopes = []string{"openid", "profile", "email"}
 	}
 
 	ctx = oidc.ClientContext(context.WithoutCancel(ctx), cfg.HTTPClient)
@@ -91,8 +98,8 @@ func (o *OIDC) Metadata() *oauthex.ProtectedResourceMetadata {
 		AuthorizationServers:   []string{o.cfg.Issuer},
 		BearerMethodsSupported: []string{"header"},
 		// a client asks for these instead of every scope the provider knows; OpenCloud blanks the
-		// mail of a known user whose token has none
-		ScopesSupported: []string{"openid", "profile", "email"},
+		// mail of a known user whose token has none, and drops the groups its token does not name
+		ScopesSupported: o.cfg.Scopes,
 		ResourceName:    "OpenCloud",
 	}
 }

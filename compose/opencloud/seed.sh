@@ -67,7 +67,8 @@ if ! api "$cloud/graph/v1.0/users/$alice/appRoleAssignments" | grep -q "$space_a
   echo "seed: alice is a space admin"
 fi
 
-# group name user...
+# group name user...; the same as in Rauthy's bootstrap, OpenCloud sets a person's groups to the
+# groups claim at every sign-in by OpenID Connect
 group() {
   name=$1
   shift

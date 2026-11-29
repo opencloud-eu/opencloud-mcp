@@ -157,6 +157,8 @@ services:
       OPENCLOUD_MCP_RESOURCE: http://mcp.localhost/mcp
       OPENCLOUD_MCP_OIDC_CLIENT_ID: opencloud-mcp
       OPENCLOUD_MCP_OIDC_CLIENT_SECRET: local-compose-opencloud-mcp-client-secret-that-is-64-characters-
+      # OpenCloud sets a person's groups to the token's at sign-in, as for its web client
+      OPENCLOUD_MCP_OIDC_SCOPES: openid profile email groups
     depends_on:
       proxy:
         condition: service_started

@@ -6,6 +6,7 @@
     "family_name": "Example",
     "password": { "Plain": "demo" },
     "roles": [],
+    "groups": ["Engineering"],
     "enabled": true,
     "email_verified": true
   },
@@ -16,6 +17,7 @@
     "family_name": "Example",
     "password": { "Plain": "demo" },
     "roles": [],
+    "groups": ["Support"],
     "enabled": true,
     "email_verified": true
   },
@@ -26,6 +28,7 @@
     "family_name": "Example",
     "password": { "Plain": "demo" },
     "roles": [],
+    "groups": ["Engineering"],
     "enabled": true,
     "email_verified": true
   },

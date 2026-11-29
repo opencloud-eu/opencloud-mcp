@@ -43,6 +43,7 @@ const (
 	envResource     = "OPENCLOUD_MCP_RESOURCE"
 	envClientID     = "OPENCLOUD_MCP_OIDC_CLIENT_ID"
 	envClientSecret = "OPENCLOUD_MCP_OIDC_CLIENT_SECRET" //nolint:gosec // the variable's name, not a credential
+	envScopes       = "OPENCLOUD_MCP_OIDC_SCOPES"
 	envInterval     = "OPENCLOUD_MCP_WATCH_INTERVAL"
 	envToolsets     = "OPENCLOUD_MCP_TOOLSETS"
 	envReadOnly     = "OPENCLOUD_MCP_READ_ONLY"
@@ -129,7 +130,7 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 		return cfg, err
 	}
 
-	var toolsets, views string
+	var toolsets, views, scopes string
 
 	interval := 5 * time.Second
 	if v := getenv(envInterval); v != "" {
@@ -147,6 +148,7 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 	fs.StringVar(&cfg.oidc.Issuer, "oidc-issuer", getenv(envIssuer), "the OpenID Connect provider people sign in at, as its discovery names it (env "+envIssuer+")")
 	fs.StringVar(&cfg.oidc.Resource, "resource", getenv(envResource), "this server's MCP endpoint as clients reach it, like https://mcp.example.com/mcp (env "+envResource+")")
 	fs.StringVar(&cfg.oidc.ClientID, "oidc-client-id", getenv(envClientID), "this server's client at the provider, for the token exchange (env "+envClientID+")")
+	fs.StringVar(&scopes, "oidc-scopes", getenv(envScopes), "the scopes an MCP client asks the provider for, space separated, openid profile email when empty; those of OpenCloud's WEB_OIDC_SCOPE (env "+envScopes+")")
 	fs.DurationVar(&cfg.interval, "watch-interval", interval, "how often an open subscription looks at the spaces for changes (env "+envInterval+")")
 	fs.StringVar(&toolsets, "toolsets", getenv(envToolsets), "the groups of tools to offer, comma separated, all when empty: "+strings.Join(tools.Toolsets, ", ")+" (env "+envToolsets+")")
 	fs.BoolVar(&cfg.readOnly, "read-only", readOnly, "offer only the tools that change nothing (env "+envReadOnly+")")
@@ -183,6 +185,7 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 
 	cfg.token = opencloud.Secret(getenv(envToken))
 	cfg.oidc.ClientSecret = opencloud.Secret(getenv(envClientSecret))
+	cfg.oidc.Scopes = strings.Fields(scopes)
 
 	if cfg.version {
 		return cfg, nil

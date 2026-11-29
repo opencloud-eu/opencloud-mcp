@@ -15,6 +15,20 @@ Every password is `demo`. Plain HTTP with public secrets: local use only.
    picked in the chat's MCP menu. A tool with a [view](tools.md#views), such as `get_space`,
    leaves an **Open app** button below the answer.
 
+Things to ask as alice, each on the seed below:
+
+- "What is on my to-do list, and what did the last team meeting decide?"
+- "Show me my spaces." Then click through Marketing to `campaigns/spring-2026/brief.md` in the
+  view, without the model.
+- "How much does the company pay for a hotel, and by when do I hand in the receipt?"
+- "Which receipts did I file this year?"
+- "What changed in the release checklist of Engineering?"
+- "I deleted a draft a while ago, bring it back."
+- "Share `trip-lisbon/plan.md` with carol, read only."
+- "Delete the January hosting invoice." alice only views Finance, so OpenCloud refuses.
+
+`mise run demo:reset` brings back what these changed.
+
 | Address                     | What        | Sign in                                                |
 | --------------------------- | ----------- | ------------------------------------------------------ |
 | http://localhost            | LibreChat   | `alice@example.com`, `demo`                            |
@@ -71,11 +85,14 @@ a folder per space:
 | Archive 2025 | alice manages                                               | a disabled space                                                    |
 
 Every project space has a readme and an image. alice is a space admin, who may create project
-spaces; bob is in the group Support, alice and carol in Engineering. alice's personal space has
+spaces; bob is in the group Support, alice and carol in Engineering. The groups are Rauthy's too:
+OpenCloud sets a person's groups to the `groups` claim at every sign-in by OpenID Connect, so a
+group only the seed knows loses its members, and the server asks for the scope `groups` with
+`OPENCLOUD_MCP_OIDC_SCOPES` ([Sign-in](sign-in.md#scopes)). alice's personal space has
 notes, a to-do list, `trip-lisbon/` shared with bob, `old-draft.md` in the trash, and her
 favorites `todo.md` and Handbook's `guides/onboarding.md`. A space that is there already is left
-as it is; `mise run demo:reset` starts the seed over, and is needed for new users, as Rauthy takes
-its users only on its first start.
+as it is; `mise run demo:reset` starts the seed over, and is needed for new users and groups, as
+Rauthy takes them only on its first start.
 
 To work on the server itself, run only OpenCloud and its provider, and the server from source on
 port 9202:
@@ -85,5 +102,6 @@ docker compose up opencloud app-tokens
 OPENCLOUD_URL=http://cloud.localhost OPENCLOUD_MCP_OIDC_ISSUER=http://id.localhost/auth/v1/ \
 OPENCLOUD_MCP_RESOURCE=http://mcp.localhost:9202/mcp OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp \
 OPENCLOUD_MCP_OIDC_CLIENT_SECRET=local-compose-opencloud-mcp-client-secret-that-is-64-characters- \
+OPENCLOUD_MCP_OIDC_SCOPES='openid profile email groups' \
   go run ./cmd/opencloud-mcp --listen 127.0.0.1:9202
 ```
