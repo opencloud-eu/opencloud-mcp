@@ -31,6 +31,7 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
+			"For one section of a markdown document, read_section reads only that. " +
 			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + textInView,
 		Annotations: readOnly("Read a file"),
 		Meta:        withView(browserView),
