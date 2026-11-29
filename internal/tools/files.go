@@ -19,8 +19,7 @@ import (
 func (t *tools) fileTools(s *mcp.Server) {
 	t.addBrowser(s)
 
-	doc := t.view(documentView)
-	s.AddResource(doc, readView(doc))
+	t.addDocument(s)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_folder",
@@ -545,13 +544,14 @@ func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in p
 		return nil, reading{}, err
 	}
 
-	// the view's name, type and link; the preview says none of them
-	it, err := c.Item(ctx, sp, p)
-	if err != nil {
-		return nil, reading{}, err
-	}
+	out := reading{Space: sp, Path: p, Pictured: true}
 
-	out := reading{Space: sp, Path: it.Path, MIMEType: it.MIMEType, Link: it.Link, Pictured: true}
+	// the view's name, type and link; the preview says none of them, and it is rendered without them
+	if it, err := c.Item(ctx, sp, p); err != nil {
+		t.log.WarnContext(ctx, "looking up the file previewed", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Path, out.MIMEType, out.Link = it.Path, it.MIMEType, it.Link
+	}
 
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, out, nil
 }
@@ -588,11 +588,11 @@ func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p str
 		return reading{}, err
 	}
 
-	return readIn(ctx, c, sp, p)
+	return t.readIn(ctx, c, sp, p)
 }
 
 // readIn is read in a space already found.
-func readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, error) {
+func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, error) {
 	b, err := c.Read(ctx, sp, p)
 	if err != nil {
 		return reading{}, err
@@ -605,13 +605,16 @@ func readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p stri
 		return reading{}, fmt.Errorf("%s cannot be read as text: %w", p, err)
 	}
 
-	// the view's type and link; the content alone says neither
-	it, err := c.Item(ctx, sp, p)
-	if err != nil {
-		return reading{}, err
+	out := reading{Space: sp, Path: p, Text: body}
+
+	// the view's type and link; the content alone says neither, and the text is read without them
+	if it, err := c.Item(ctx, sp, p); err != nil {
+		t.log.WarnContext(ctx, "looking up the file read", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Path, out.MIMEType, out.Link = it.Path, it.MIMEType, it.Link
 	}
 
-	return reading{Space: sp, Path: it.Path, MIMEType: it.MIMEType, Text: body, Link: it.Link}, nil
+	return out, nil
 }
 
 // clip cuts s past maxText characters, saying so.

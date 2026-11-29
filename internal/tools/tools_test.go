@@ -3,11 +3,14 @@ package tools
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -17,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud"
@@ -24,6 +28,11 @@ import (
 )
 
 const token = "app-token-4711"
+
+// viewer is a client that shows views, as an MCP Apps host says in its capabilities.
+var viewer = &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{
+	Extensions: map[string]any{uiExtension: map[string]any{"mimeTypes": []string{appMIME}}},
+}}
 
 const guide = "# Restore\n\nPick a snapshot first.\n\n## A single file\n\nRun lark restore --file PATH.\n\n## Everything\n\nRun lark restore --all."
 
@@ -89,7 +98,7 @@ func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.Client
 
 	t.Cleanup(func() { _ = ss.Close() })
 
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, viewer).Connect(t.Context(), ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1103,6 +1112,36 @@ func TestADocumentIsShownInItsView(t *testing.T) {
 	}
 }
 
+func TestADocumentIsReadWhenItsLookupFails(t *testing.T) {
+	fake := opencloudtest.New("alice", token)
+	if err := fake.Space("storage$docs", "Docs", "project", map[string]string{"/restore.md": guide}); err != nil {
+		t.Fatal(err)
+	}
+
+	// the WebDAV read goes through, LibreGraph's lookup of the item fails
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/root:/restore.md") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cs := session(t, cloud, "alice", token)
+
+	if out, isErr := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "restore.md"}); isErr || !strings.Contains(out, "Pick a snapshot first.") {
+		t.Errorf("read_file %q", out)
+	}
+}
+
 func TestTheHistoryIsShownInItsView(t *testing.T) {
 	alice, bob, _ := connectBoth(t)
 
@@ -1574,7 +1613,7 @@ func bare(t *testing.T, opts Options) *mcp.ClientSession {
 
 	t.Cleanup(func() { _ = ss.Close() })
 
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, viewer).Connect(t.Context(), ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1697,6 +1736,135 @@ func TestReadOnlyOffersOnlyWhatReads(t *testing.T) {
 
 	if got := offered(t, Options{ReadOnly: true, Toolsets: []string{"trash"}}); !slices.Equal(got, []string{"list_trash"}) {
 		t.Errorf("read-only trash %v", got)
+	}
+}
+
+func TestEveryResultNamesTheToolsAViewMayCall(t *testing.T) {
+	refused := func(context.Context, *auth.TokenInfo) (*opencloud.Client, error) { return nil, errors.New("no cloud") }
+
+	for _, opts := range []Options{{Access: refused}, {Access: refused, ReadOnly: true}, {Access: refused, Toolsets: []string{"trash"}}} {
+		res, err := bare(t, opts).CallTool(t.Context(), &mcp.CallToolParams{Name: "list_trash", Arguments: map[string]any{"space": "Docs"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var named []string
+		for _, n := range res.Meta[toolsKey].([]any) {
+			named = append(named, n.(string))
+		}
+
+		slices.Sort(named)
+
+		opts.Access = nil
+		if want := offered(t, opts); !slices.Equal(named, want) {
+			t.Errorf("%+v names %v, want %v", opts, named, want)
+		}
+	}
+}
+
+// textOnly connects a client that announces no views to New(opts).
+func textOnly(t *testing.T, opts Options) *mcp.ClientSession {
+	t.Helper()
+
+	st, ct := mcp.NewInMemoryTransports()
+
+	ss, err := New(opts).Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = ss.Close() })
+
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = cs.Close() })
+
+	return cs
+}
+
+// viewsOf are the tools of cs by name, each with the address of its view, empty for none; a tool
+// without one must not speak of a view.
+func viewsOf(t *testing.T, cs *mcp.ClientSession) map[string]string {
+	t.Helper()
+
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string]string{}
+	for _, tool := range res.Tools {
+		ui, _ := tool.Meta["ui"].(map[string]any)
+		said := strings.HasSuffix(tool.Description, inView) || strings.HasSuffix(tool.Description, inDocumentView)
+		if ui == nil && said {
+			t.Errorf("%s has no view but speaks of one: %q", tool.Name, tool.Description)
+		}
+
+		if ui != nil {
+			out[tool.Name] = fmt.Sprint(ui["resourceUri"])
+		} else {
+			out[tool.Name] = ""
+		}
+	}
+
+	return out
+}
+
+func TestAClientThatShowsNoViewsGetsTheToolsAsText(t *testing.T) {
+	cs := textOnly(t, Options{})
+
+	for name, view := range viewsOf(t, cs) {
+		if view != "" {
+			t.Errorf("%s shows in %s", name, view)
+		}
+	}
+
+	if got := cs.InitializeResult().Instructions; got != "" {
+		t.Errorf("the instructions are %q", got)
+	}
+
+	if views := viewsOf(t, bare(t, Options{})); views["list_folder"] != browserView.URI || views["read_file"] != documentView.URI {
+		t.Errorf("a client that shows views gets %v", views)
+	}
+
+	// a request of stateless HTTP after initialize carries no capabilities
+	if !showsViews(nil) {
+		t.Error("a request without capabilities shows no views")
+	}
+}
+
+func TestTheViewsLeftOutAnswerAsText(t *testing.T) {
+	cs := bare(t, Options{Views: []string{"document"}})
+
+	views := viewsOf(t, cs)
+	if views["list_folder"] != "" || views["list_trash"] != "" || views["read_file"] != documentView.URI {
+		t.Errorf("with the document view alone %v", views)
+	}
+
+	if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: browserView.URI}); err == nil {
+		t.Error("the browser left out is still served")
+	}
+
+	if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: documentView.URI}); err != nil {
+		t.Errorf("the document view: %v", err)
+	}
+
+	if cs.InitializeResult().Instructions == "" {
+		t.Error("with a view there are no instructions")
+	}
+
+	cs = bare(t, Options{Views: []string{}})
+	for name, view := range viewsOf(t, cs) {
+		if view != "" {
+			t.Errorf("with no views %s shows in %s", name, view)
+		}
+	}
+
+	if got := cs.InitializeResult().Instructions; got != "" {
+		t.Errorf("with no views the instructions are %q", got)
 	}
 }
 

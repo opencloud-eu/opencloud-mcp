@@ -25,6 +25,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { base, dir } from "./files";
 
+// the tool that answers each kind of question, which the browser offers only where the server has it
+export const answers = {
+  folder: "create_folder",
+  rename: "move_item",
+  delete: "delete_item",
+  purge: "delete_from_trash",
+  empty: "empty_trash",
+};
+
 const join = (folder, name) => (folder ? `${folder}/${name}` : name);
 
 // a name typed for a file or folder, which stays in its folder
@@ -103,7 +112,7 @@ export default function Ask({ asked, done, call }) {
           label={t("ask.create")}
           start=""
           done={done}
-          call={(name) => run("create_folder", { space, path: join(path, name) })}
+          call={(name) => run(answers.folder, { space, path: join(path, name) })}
         />
       );
     case "rename":
@@ -113,7 +122,7 @@ export default function Ask({ asked, done, call }) {
           label={t("ask.renameAction")}
           start={base(path)}
           done={done}
-          call={(name) => run("move_item", { space, path, to: join(dir(path), name) })}
+          call={(name) => run(answers.rename, { space, path, to: join(dir(path), name) })}
         />
       );
     case "delete":
@@ -123,7 +132,7 @@ export default function Ask({ asked, done, call }) {
           about={t("ask.deleteAbout")}
           label={t("ask.deleteAction")}
           done={done}
-          run={() => run("delete_item", { space, path })}
+          run={() => run(answers.delete, { space, path })}
         />
       );
     case "purge":
@@ -133,7 +142,7 @@ export default function Ask({ asked, done, call }) {
           about={t("ask.purgeAbout")}
           label={t("ask.purgeAction")}
           done={done}
-          run={() => run("delete_from_trash", { space, key })}
+          run={() => run(answers.purge, { space, key })}
         />
       );
     case "empty":
@@ -143,7 +152,7 @@ export default function Ask({ asked, done, call }) {
           about={t("ask.emptyAbout")}
           label={t("ask.emptyAction")}
           done={done}
-          run={() => run("empty_trash", { space })}
+          run={() => run(answers.empty, { space })}
         />
       );
     default:

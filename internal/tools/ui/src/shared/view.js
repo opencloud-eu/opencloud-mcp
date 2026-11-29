@@ -28,9 +28,14 @@ const theme = (ctx) => {
 // the colors are there before the first render
 theme();
 
+// the _meta key under which every result of the server names the tools it offers
+const offeredKey = "opencloud.eu/tools";
+
 // useView connects the view name to its host: result is the tool's structuredContent once it
-// comes, content the rest of the result, like an image, error what went wrong instead
+// comes, content the rest of the result, like an image, error what went wrong instead; can says
+// whether the view may call a tool, as the host passes calls and the server offers it
 export const useView = (name) => {
+  const [offered, setOffered] = useState(null);
   const [result, setResult] = useState(null);
   const [content, setContent] = useState([]);
   const [error, setError] = useState("");
@@ -41,6 +46,9 @@ export const useView = (name) => {
     // before connecting, the host may send the result right after
     onAppCreated: (app) => {
       app.ontoolresult = (r) => {
+        if (Array.isArray(r._meta?.[offeredKey])) {
+          setOffered(r._meta[offeredKey]);
+        }
         if (r.isError || !r.structuredContent) {
           setError(r.content?.find((c) => c.type === "text")?.text ?? i18n.t("common.nothing"));
           return;
@@ -63,8 +71,12 @@ export const useView = (name) => {
     }
   }, [app]);
 
+  // a host that passes no _meta leaves every tool to try, a missing one answers with an error
+  const can = (tool) => !!app?.getHostCapabilities()?.serverTools && (!offered || offered.includes(tool));
+
   return {
     app,
+    can,
     result,
     content,
     error: error || (unreachable ? i18n.t("common.noHost", { reason: unreachable.message }) : ""),

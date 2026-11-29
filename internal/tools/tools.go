@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
@@ -42,25 +43,26 @@ type Options struct {
 	ReadOnly bool
 	// Cloud is OpenCloud's address, which a view links to.
 	Cloud string
+	// Views are the views the server offers, all of them when nil, none when empty; a tool whose
+	// view is left out answers as text alone.
+	Views []string
 }
 
-// toolsets are the groups of tools by what they work on, what registers each, and whether a view
-// shows the result of one of its tools.
+// toolsets are the groups of tools by what they work on, and what registers each.
 var toolsets = []struct {
 	name     string
 	register []func(*tools, *mcp.Server)
-	viewed   bool
 }{
-	{"spaces", []func(*tools, *mcp.Server){(*tools).spaceTools}, true},
-	{"files", []func(*tools, *mcp.Server){(*tools).fileTools}, true},
-	{"search", []func(*tools, *mcp.Server){(*tools).documentTools, (*tools).searchTools}, true},
-	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}, true},
-	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}, true},
-	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}, true},
-	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}, true},
-	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}, true},
-	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}, true},
-	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}, true},
+	{"spaces", []func(*tools, *mcp.Server){(*tools).spaceTools}},
+	{"files", []func(*tools, *mcp.Server){(*tools).fileTools}},
+	{"search", []func(*tools, *mcp.Server){(*tools).documentTools, (*tools).searchTools}},
+	{"trash", []func(*tools, *mcp.Server){(*tools).trashTools}},
+	{"versions", []func(*tools, *mcp.Server){(*tools).versionTools}},
+	{"sharing", []func(*tools, *mcp.Server){(*tools).sharingTools}},
+	{"people", []func(*tools, *mcp.Server){(*tools).peopleTools}},
+	{"tags", []func(*tools, *mcp.Server){(*tools).tagTools}},
+	{"activity", []func(*tools, *mcp.Server){(*tools).activityTools}},
+	{"apps", []func(*tools, *mcp.Server){(*tools).appTools}},
 }
 
 // Toolsets are the names of the groups of tools.
@@ -77,10 +79,9 @@ var Toolsets = func() []string {
 func New(opts Options) *mcp.Server {
 	on := func(set string) bool { return len(opts.Toolsets) == 0 || slices.Contains(opts.Toolsets, set) }
 	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, cloud: opts.Cloud,
-		searches: on("search")}
-	viewed := false
-	for _, set := range toolsets {
-		viewed = viewed || (set.viewed && on(set.name))
+		searches: on("search"), views: map[string]bool{}}
+	for _, v := range allViews {
+		t.views[v.URI] = opts.Views == nil || slices.Contains(opts.Views, v.Name)
 	}
 
 	if t.interval <= 0 {
@@ -92,7 +93,6 @@ func New(opts Options) *mcp.Server {
 	}
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "opencloud-mcp", Title: "OpenCloud", Version: opts.Version}, &mcp.ServerOptions{
-		Instructions:       instructions(viewed, t.searches),
 		Logger:             t.log,
 		SubscribeHandler:   t.subscribe,
 		CompletionHandler:  t.complete,
@@ -117,7 +117,8 @@ func New(opts Options) *mcp.Server {
 }
 
 // instructions say once for the whole server what the descriptions of the browser's tools say each:
-// a host may pass either, LibreChat leaves the instructions of a server behind OAuth out.
+// a host may pass either, LibreChat leaves the instructions of a server behind OAuth out. The
+// middleware gives them to a client that shows views, of a server with a tool in one.
 func instructions(views, searches bool) string {
 	if !views {
 		return ""
@@ -142,8 +143,21 @@ func add[In, Out any](t *tools, s *mcp.Server, tool *mcp.Tool, h mcp.ToolHandler
 		return
 	}
 
+	if ui, _ := tool.Meta["ui"].(map[string]any); ui != nil {
+		if !t.views[fmt.Sprint(ui["resourceUri"])] {
+			tool = withoutView(tool)
+		} else {
+			t.viewed = true
+		}
+	}
+
 	mcp.AddTool(s, tool, h)
+	t.names = append(t.names, tool.Name)
 }
+
+// toolsKey names, in the _meta of every tool result, the tools the server offers: a view cannot
+// list them itself, and leaves out what --read-only or --toolsets left out
+const toolsKey = "opencloud.eu/tools"
 
 func readOnly(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: true, OpenWorldHint: new(false)}
@@ -174,15 +188,57 @@ type tools struct {
 	cloud    string
 	// searches is whether the search tool is there, which list_folder points to
 	searches bool
+	// names are the tools added, which every result names for a view
+	names []string
+	// views are the addresses of the views, each whether the server offers it
+	views map[string]bool
+	// viewed is whether a tool added shows its result in a view
+	viewed bool
 }
 
 // middleware answers resources/list for the request's user, whose documents are not resources
-// added to the server, and watches the spaces while a subscriptions/listen is open.
+// added to the server, watches the spaces while a subscriptions/listen is open, names the
+// server's tools in every tool result, and gives a client that shows no views neither the
+// instructions nor the views of the tools.
 func (t *tools) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		switch r := req.(type) {
+		case *mcp.ServerRequest[*mcp.InitializeParams]:
+			res, err := next(ctx, method, req)
+			if out, ok := res.(*mcp.InitializeResult); ok && out != nil {
+				out.Instructions = instructions(t.viewed && showsViews(r.Params.Capabilities), t.searches)
+			}
+
+			return res, err
+		case *mcp.ServerRequest[*mcp.DiscoverParams]:
+			res, err := next(ctx, method, req)
+			if out, ok := res.(*mcp.DiscoverResult); ok && out != nil {
+				out.Instructions = instructions(t.viewed && showsViews(r.ClientCapabilities()), t.searches)
+			}
+
+			return res, err
+		case *mcp.ListToolsRequest:
+			res, err := next(ctx, method, req)
+			if out, ok := res.(*mcp.ListToolsResult); ok && out != nil && !showsViews(r.ClientCapabilities()) {
+				// the slice is the result's own, its tools are the server's
+				for i, tool := range out.Tools {
+					out.Tools[i] = withoutView(tool)
+				}
+			}
+
+			return res, err
 		case *mcp.ListResourcesRequest:
 			return t.listResources(ctx, r)
+		case *mcp.CallToolRequest:
+			res, err := next(ctx, method, req)
+			if out, ok := res.(*mcp.CallToolResult); ok && out != nil {
+				if out.Meta == nil {
+					out.Meta = mcp.Meta{}
+				}
+				out.Meta[toolsKey] = t.names
+			}
+
+			return res, err
 		case *mcp.SubscriptionsListenRequest:
 			if r.Params != nil && r.Params.Notifications != nil {
 				listening, end := context.WithCancelCause(ctx)

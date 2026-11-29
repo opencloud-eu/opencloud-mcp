@@ -26,7 +26,7 @@ const pages = [
 const pageOf = (r) => pages.find(([is]) => is(r));
 
 export default function History() {
-  const { app, result, error } = useView("history");
+  const { app, can, result, error } = useView("history");
   const { t } = useTranslation();
   // the notifications left after a dismissal in place, over the host's result
   const [opened, setOpened] = useState(null);
@@ -90,7 +90,7 @@ export default function History() {
                 {failed}
               </p>
             )}
-            <Page history={shown} dismiss={app?.getHostCapabilities()?.serverTools && dismiss} />
+            <Page history={shown} dismiss={can("dismiss_notifications") && dismiss} />
           </CardContent>
         </Card>
       )}

@@ -14,6 +14,7 @@
 | `--watch-interval` | `OPENCLOUD_MCP_WATCH_INTERVAL`     | how often an open subscription looks for changes, `5s` by default                |
 | `--toolsets`       | `OPENCLOUD_MCP_TOOLSETS`           | the groups of tools to offer, comma separated, all by default; see [Tools](tools.md) |
 | `--read-only`      | `OPENCLOUD_MCP_READ_ONLY`          | offer only the tools that change nothing                                         |
+| `--views`          | `OPENCLOUD_MCP_VIEWS`              | the MCP Apps views to offer, comma separated, all by default, `none` for none; see [Views](tools.md#views) |
 
 A flag wins over its environment variable. No token or secret is ever logged or printed.
 
@@ -50,8 +51,9 @@ stopped before it leaves, so the token cannot be sent anywhere else.
 ### Claude Desktop (stdio)
 
 Open `opencloud-mcp-<version>.mcpb` from the release, an MCP bundle with the binaries for macOS,
-Windows and Linux. Claude Desktop asks for the address, the user, the app token and whether to
-offer only the tools that change nothing; the token goes into the system's keychain.
+Windows and Linux. Claude Desktop asks for the address, the user, the app token, whether to
+offer only the tools that change nothing, and which views to show, all when left empty; the token
+goes into the system's keychain.
 
 Or, with the binary, in `claude_desktop_config.json`:
 
@@ -92,13 +94,23 @@ claude mcp add --transport http opencloud http://127.0.0.1:8090/mcp
 ``` console
 OPENCLOUD_URL=https://cloud.example.com \
 OPENCLOUD_MCP_OIDC_ISSUER=https://id.example.com/ OPENCLOUD_MCP_RESOURCE=https://mcp.example.com/mcp \
-OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp OPENCLOUD_MCP_OIDC_CLIENT_SECRET=<client secret> \
+OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp OPENCLOUD_MCP_OIDC_CLIENT_SECRET='<client secret>' \
   opencloud-mcp --listen :8090
 ```
 
 An MCP client that does MCP authorization finds the provider through the 401 and signs the person
 in there. At the provider, the client needs `--resource` among the resources it may ask for, and
 the server's client may exchange tokens for the OpenCloud address.
+
+Without such a provider, leave out the four OpenID Connect settings; each client then sends its
+user's [app token](#app-tokens):
+
+``` console
+claude mcp add --transport http opencloud https://mcp.example.com/mcp \
+  --header "Authorization: Basic $(printf '%s' 'alice:<app token>' | base64 | tr -d '\n')"
+```
+
+The server speaks plain HTTP: put TLS in front of it, as for any service the network reaches.
 
 Requests from web pages in a browser are refused (cross-origin protection), and so are requests
 to a loopback address under another host name (DNS rebinding).

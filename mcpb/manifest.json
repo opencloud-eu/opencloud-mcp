@@ -29,7 +29,8 @@
         "OPENCLOUD_URL": "${user_config.url}",
         "OPENCLOUD_USER": "${user_config.user}",
         "OPENCLOUD_APP_TOKEN": "${user_config.app_token}",
-        "OPENCLOUD_MCP_READ_ONLY": "${user_config.read_only}"
+        "OPENCLOUD_MCP_READ_ONLY": "${user_config.read_only}",
+        "OPENCLOUD_MCP_VIEWS": "${user_config.views}"
       },
       "platform_overrides": {
         "win32": {
@@ -66,6 +67,13 @@
       "title": "Read only",
       "description": "Offer only the tools that change nothing",
       "default": false
+    },
+    "views": {
+      "type": "string",
+      "title": "Views",
+      "description": "The views to show results in, comma separated: browser, document, shares, history. Empty for all, none for none",
+      "default": "",
+      "required": false
     }
   }
 }

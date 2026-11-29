@@ -18,6 +18,11 @@ func (c *Client) Tags(ctx context.Context) ([]string, error) {
 		return nil, graphFail("the tags", err)
 	}
 
+	// OpenCloud answers no tags without a value; a list, never nil, as a view tells its page by it
+	if page.Value == nil {
+		return []string{}, nil
+	}
+
 	slices.Sort(page.Value)
 
 	return page.Value, nil

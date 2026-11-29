@@ -325,6 +325,24 @@ func TestNoRequestLeavesTheConfiguredOpenCloud(t *testing.T) {
 	}
 }
 
+func TestNoAppsAndNoTagsAreEmptyLists(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := client(t, srv.URL, token)
+
+	if apps, err := c.Apps(t.Context()); err != nil || apps == nil {
+		t.Errorf("apps %#v: %v", apps, err)
+	}
+
+	if tags, err := c.Tags(t.Context()); err != nil || tags == nil {
+		t.Errorf("tags %#v: %v", tags, err)
+	}
+}
+
 func TestTheTokenNeverPrints(t *testing.T) {
 	c := client(t, "https://cloud.example.com", token)
 	secret := Secret(token)

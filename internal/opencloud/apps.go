@@ -41,7 +41,8 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		return nil, fmt.Errorf("the apps: %w", err)
 	}
 
-	var out []App
+	// a list, never nil: a view tells its page by the list, and nil reads as null
+	out := []App{}
 
 	for _, m := range list.MIMETypes {
 		for _, p := range m.Providers {

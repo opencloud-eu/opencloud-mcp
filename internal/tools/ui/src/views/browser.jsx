@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Spinner } from "@/components/ui/spinner";
 import Apps from "@/browser/Apps";
-import Ask from "@/browser/Ask";
+import Ask, { answers } from "@/browser/Ask";
 import Documents from "@/browser/Documents";
 import Folder from "@/browser/Folder";
 import Hits from "@/browser/Hits";
@@ -96,7 +96,7 @@ const crumbs = (page, r, nav, t) => {
 };
 
 export default function Browser() {
-  const { app, result, error } = useView("browser");
+  const { app, can, result, error } = useView("browser");
   const { t } = useTranslation();
   // what a click opened in place, over the host's result
   const [opened, setOpened] = useState(null);
@@ -109,7 +109,6 @@ export default function Browser() {
   useEffect(() => setOpened(null), [result]);
 
   const shown = opened ?? result;
-  const inPlace = !!app?.getHostCapabilities()?.serverTools;
   const reads = !!app?.getHostCapabilities()?.serverResources;
 
   // open_in_app gives a link to follow, not a page to show
@@ -192,19 +191,19 @@ export default function Browser() {
 
   // each is what a click calls, or undefined when it opens nothing, which leaves the click disabled
   const nav = {
-    spaces: () => (inPlace ? () => call("list_spaces", {}) : undefined),
-    space: (id) => (inPlace ? () => call("get_space", { space: id }) : undefined),
-    folder: (space, path) => (inPlace ? () => call("list_folder", { space, path }) : undefined),
-    item: (space, path) => (inPlace ? () => call("get_item", { space, path }) : undefined),
+    spaces: () => (can("list_spaces") ? () => call("list_spaces", {}) : undefined),
+    space: (id) => (can("get_space") ? () => call("get_space", { space: id }) : undefined),
+    folder: (space, path) => (can("list_folder") ? () => call("list_folder", { space, path }) : undefined),
+    item: (space, path) => (can("get_item") ? () => call("get_item", { space, path }) : undefined),
     // space is an id and a name, the breadcrumb's
     read: (space, path) => (reads ? () => read(space, path) : undefined),
     link: (url) => (url ? () => app.openLink({ url }) : undefined),
-    app: (space, path) => (inPlace ? () => launch(space, path) : undefined),
-    share: (tool, args) => (inPlace ? () => alter(tool, args) : undefined),
+    app: (space, path) => (can("open_in_app") ? () => launch(space, path) : undefined),
+    share: (tool, args) => (can(tool) ? () => alter(tool, args) : undefined),
     // a search that takes its arguments, as a filter gives them
-    search: () => (inPlace ? (args) => call("search", args) : undefined),
-    restore: (space, key) => (inPlace ? () => call("restore_from_trash", { space, key }) : undefined),
-    ask: (kind, space, path, key) => (inPlace ? () => setAsked({ kind, space, path, key }) : undefined),
+    search: () => (can("search") ? (args) => call("search", args) : undefined),
+    restore: (space, key) => (can("restore_from_trash") ? () => call("restore_from_trash", { space, key }) : undefined),
+    ask: (kind, space, path, key) => (can(answers[kind]) ? () => setAsked({ kind, space, path, key }) : undefined),
   };
   const newFolder = page === "folder" && nav.ask("folder", shown.space.id, shown.path);
   // the trash of every space has no one space to empty

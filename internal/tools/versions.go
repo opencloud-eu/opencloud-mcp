@@ -123,7 +123,7 @@ func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in ve
 	out := versionRead{Space: sp, Path: p, Version: in.Version, Text: clip(body)}
 
 	// the version is read, the view shows it without what changed when the file itself fails
-	if now, err := readIn(ctx, c, sp, p); err != nil {
+	if now, err := t.readIn(ctx, c, sp, p); err != nil {
 		t.log.WarnContext(ctx, "reading the file beside its version", "space", sp.ID, "path", p, "err", err)
 	} else {
 		current := clip(now.Text)

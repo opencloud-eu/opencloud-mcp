@@ -191,6 +191,27 @@ before. A tool with a view names it in `_meta.ui.resourceUri`, the view is a res
 LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CSP's
 `resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
 the CSP names.
+Every tool result names the tools the server offers in `_meta["opencloud.eu/tools"]`, and a view
+offers a click only where its tool is among them: under `--read-only` or `--toolsets` the actions
+of the left-out tools are not there. Where a host passes no `_meta`, a view offers every click its
+host allows.
+
+Which views there are is decided twice:
+
+- `--views` names the views the server offers, `browser`, `document`, `shares` and `history`, all
+  by default, `none` for none. A tool whose view is left out has no `_meta.ui` and answers as text
+  alone, and its description says nothing of a view; with no tool in a view the server gives no
+  instructions.
+- A client says whether it shows views: MCP Apps has it name the extension
+  `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app` in its capabilities. A
+  client that does not gets the tools without views, and no instructions. Whether to show views
+  is the host's setting, per user where the host has one.
+
+The server learns a client's capabilities from `initialize` on stdio, and from every request of a
+client that sends them in `_meta`, as the protocol of 2026-07-28 does. Over HTTP the server keeps
+no session, so a client of an older protocol names them only in `initialize`: it gets the
+instructions as its capabilities say, and the tools with their views, as if it showed them. For a
+client like that which shows none, `--views none` leaves them out.
 
 The tools that list spaces, folders or files share one view, `ui://opencloud/browser`, as a host
 such as LibreChat shows one view at a time. The view tells the tools' results apart by their shape

@@ -49,7 +49,7 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil {
 		t.Errorf("per request %+v %v", cfg, err)
 	}
 
@@ -58,6 +58,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	cfg, err = configure([]string{"--toolsets", " Files, search,,"}, e, io.Discard)
 	if err != nil || !slices.Equal(cfg.toolsets, []string{"files", "search"}) || !cfg.readOnly {
 		t.Errorf("toolsets %+v %v", cfg, err)
+	}
+
+	cfg, err = configure([]string{"--views", " Browser, document,,"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.views, []string{"browser", "document"}) {
+		t.Errorf("views %+v %v", cfg, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envViews: " None"})
+
+	cfg, err = configure(nil, e, io.Discard)
+	if err != nil || cfg.views == nil || len(cfg.views) != 0 {
+		t.Errorf("no views %+v %v", cfg, err)
 	}
 }
 
@@ -108,6 +120,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
+		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, document, shares, history, or none`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":8090"}, with(nil, map[string]string{envUser: "alice", envToken: token}), "loopback only, not :8090"},

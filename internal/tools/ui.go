@@ -4,7 +4,10 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -17,6 +20,10 @@ var views embed.FS
 
 // appMIME is the type of an MCP Apps view, as the ext-apps SDK names it.
 const appMIME = "text/html;profile=mcp-app"
+
+// uiExtension is the client capability of MCP Apps, with the types of view a client shows, as the
+// ext-apps SDK names it.
+const uiExtension = "io.modelcontextprotocol/ui"
 
 // browserView shows the spaces, a space, a folder, an item, search hits, the tags, the trash, the
 // shares, the documents of a space and the apps as their tools give them, and a space or a folder
@@ -71,6 +78,50 @@ var historyView = &mcp.Resource{
 	MIMEType: appMIME,
 }
 
+// allViews are the views the server may offer.
+var allViews = []*mcp.Resource{browserView, documentView, sharesView, historyView}
+
+// Views are the names of the views.
+var Views = func() []string {
+	out := make([]string, 0, len(allViews))
+	for _, v := range allViews {
+		out = append(out, v.Name)
+	}
+
+	return out
+}()
+
+// showsViews is whether a client shows views, as its capabilities say; a request that carries
+// none, like one of stateless HTTP after initialize, is taken to come from one that does.
+func showsViews(c *mcp.ClientCapabilities) bool {
+	if c == nil {
+		return true
+	}
+
+	ui, _ := c.Extensions[uiExtension].(map[string]any)
+	types, _ := ui["mimeTypes"].([]any)
+
+	return slices.Contains(types, any(appMIME))
+}
+
+// withoutView is tool without its view: no _meta.ui, and no word of a view in its description.
+func withoutView(tool *mcp.Tool) *mcp.Tool {
+	if tool.Meta["ui"] == nil {
+		return tool
+	}
+
+	out := *tool
+	out.Meta = maps.Clone(tool.Meta)
+	delete(out.Meta, "ui")
+	if len(out.Meta) == 0 {
+		out.Meta = nil
+	}
+
+	out.Description = strings.TrimSuffix(strings.TrimSuffix(tool.Description, inView), inDocumentView)
+
+	return &out
+}
+
 // inView ends the description of a tool the browser shows: a host such as LibreChat shows the view
 // to the user but hands the model only the text, and leaves a server's instructions out behind OAuth
 const inView = " Where the client shows MCP Apps, the user sees the result in a view already: answer on " +
@@ -84,6 +135,10 @@ const inDocumentView = " Where the client shows MCP Apps, the user sees the text
 // addShares serves sharesView, as addBrowser does the browser; its Copy of a link needs the
 // clipboard, which a host's frame allows only when the view asks for it.
 func (t *tools) addShares(s *mcp.Server) {
+	if !t.views[sharesView.URI] {
+		return
+	}
+
 	v := t.view(sharesView)
 	v.Meta["ui"].(map[string]any)["permissions"] = map[string]any{"clipboardWrite": map[string]any{}}
 	s.AddResource(v, readView(v))
@@ -91,13 +146,26 @@ func (t *tools) addShares(s *mcp.Server) {
 
 // addBrowser serves browserView; every toolset with a tool it shows adds it, the last one stays.
 func (t *tools) addBrowser(s *mcp.Server) {
-	v := t.view(browserView)
-	s.AddResource(v, readView(v))
+	t.addView(s, browserView)
 }
 
 // addHistory serves historyView, as addBrowser does the browser.
 func (t *tools) addHistory(s *mcp.Server) {
-	v := t.view(historyView)
+	t.addView(s, historyView)
+}
+
+// addDocument serves documentView, as addBrowser does the browser.
+func (t *tools) addDocument(s *mcp.Server) {
+	t.addView(s, documentView)
+}
+
+// addView serves v where the server offers it.
+func (t *tools) addView(s *mcp.Server, v *mcp.Resource) {
+	if !t.views[v.URI] {
+		return
+	}
+
+	v = t.view(v)
 	s.AddResource(v, readView(v))
 }
 

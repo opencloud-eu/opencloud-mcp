@@ -92,3 +92,6 @@ reaches main through a tested PR. The PR title and its `Type:*` label are the ch
   `theme.json` of the release go.mod pins, and `useView` sets them as `--oc-role-*` from the host's
   theme.
 - The image takes the build from the context: `mise run image`, not a bare `docker build`.
+- `--views` and a client without MCP Apps take a tool's view away through `withoutView`: it drops
+  `_meta.ui` and cuts `inView` or `inDocumentView` off the end of the description, so a tool's
+  description says its view last, with one of the two.

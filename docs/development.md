@@ -37,8 +37,8 @@ Woodpecker runs the workflows in `.woodpecker/`, with the same mise tasks and to
   that need the demo's Rauthy, Collabora or Tika skip
 - `build`: `mise run mcpb`, the binaries and the bundle a release would put on GitHub, beside the
   tests; the task validates the bundle and starts its launcher
-- `container`: the image of the `Dockerfile` for linux/amd64 and linux/arm64, built but not
-  pushed, beside the tests; on a tag pushed to `opencloudeu/opencloud-mcp` on Docker Hub and
+- `container`: the image of the `Dockerfile` for linux/amd64 and linux/arm64, of the views
+  `mise run ui` builds first, built but not pushed, beside the tests; on a tag pushed to `opencloudeu/opencloud-mcp` on Docker Hub and
   `quay.io/opencloudeu/opencloud-mcp`, a release tagged with the version (`0.1.1`), its minor
   (`0.1`) and `latest`, a pre-release (`-alpha.`, `-beta.`, `-rc.`) only with its version
 - `release`: on main, [ready-release-go][rrg] keeps a `next-release/main` pull request with the
