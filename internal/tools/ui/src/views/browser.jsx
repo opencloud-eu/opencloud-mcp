@@ -1,13 +1,14 @@
 // the spaces, a space, a folder, an item, search hits, the tags, the trash, the shares, the
 // documents of a space and the apps in one view, as list_spaces, get_space, list_folder, get_item,
 // search, list_favorites, list_tags, list_trash, list_shared_with_me, list_shared_by_me,
-// list_documents and list_apps give them: a host such as LibreChat shows one view at a
+// list_documents and list_apps give them, and a document or a picture of a file, as read_file,
+// read_section and preview_image give them: a host such as LibreChat shows one view at a
 // time, so a click moves within it by calling those tools through the host, when it relays them, and
-// opens OpenCloud otherwise; a change asks in a dialog of its own first; a document is read as the
-// server's resource, which LibreChat relays without asking as it does for a tool
-import { useEffect, useState } from "react";
+// opens OpenCloud otherwise; a change asks in a dialog of its own first; a document a click opens is
+// read as the server's resource, which LibreChat relays without asking as it does for a tool
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderPlusIcon, Trash2Icon } from "lucide-react";
+import { ExternalLinkIcon, FolderPlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -48,16 +49,17 @@ const shapes = [
   ["documents", "documents"],
   ["apps", "apps"],
 ];
-// a document read is no tool's result; an item has tags too, so it goes before the lists
-const pageOf = (r) =>
-  r.read
+// a document read has its text, a picture of a file says so; an item has tags too, so it goes
+// before the lists
+export const pageOf = (r) =>
+  typeof r.text === "string" || r.pictured
     ? "read"
     : typeof r.space === "string"
       ? "item"
       : (shapes.find(([list]) => Array.isArray(r[list]))?.[1] ?? "space");
 
 // the resource of a document as resources.go names it, each segment escaped
-const resource = (space, path) =>
+export const resource = (space, path) =>
   `opencloud:///spaces/${encodeURIComponent(space)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 // the pages that are tables, whose cells pad themselves
@@ -65,7 +67,7 @@ const tables = ["folder", "hits", "trash", "received", "outgoing", "documents", 
 
 // the breadcrumb's places up to the page, each with what opens it; a page that is no space or
 // folder ends in its title
-const crumbs = (page, r, nav, t) => {
+export const crumbs = (page, r, nav, t) => {
   const spaces = { label: t("browser.spaces"), open: nav.spaces() };
   const title = () => ({ label: t(`browser.title.${page}`) });
   switch (page) {
@@ -76,11 +78,9 @@ const crumbs = (page, r, nav, t) => {
     case "folder":
     case "item":
     case "read": {
-      // a folder has its space, an item the space's id and name, a document read its own
-      const [id, name] =
-        page === "folder" ? [r.space.id, r.space.name] : page === "item" ? [r.space, r.spaceName] : [r.read.space.id, r.read.space.name];
-      const path = page === "read" ? r.read.path : r.path;
-      const parts = path ? path.split("/") : [];
+      // a folder and a document have their space, an item the space's id and name
+      const [id, name] = page === "item" ? [r.space, r.spaceName] : [r.space.id, r.space.name];
+      const parts = r.path ? r.path.split("/") : [];
       return [
         spaces,
         { label: name, open: nav.folder(id, "") },
@@ -95,8 +95,13 @@ const crumbs = (page, r, nav, t) => {
   }
 };
 
+// the view as the host connects it
 export default function Browser() {
-  const { app, can, result, error } = useView("browser");
+  return <BrowserView {...useView("browser")} />;
+}
+
+// BrowserView is the view of a result, apart from the host it comes through
+export function BrowserView({ app, can, result, content, error }) {
   const { t } = useTranslation();
   // what a click opened in place, over the host's result
   const [opened, setOpened] = useState(null);
@@ -179,7 +184,7 @@ export default function Browser() {
         setFailed(t("common.nothing"));
         return;
       }
-      setOpened({ read: { space, path, text: doc.text, mimeType: doc.mimeType } });
+      setOpened({ space, path, text: doc.text, mimeType: doc.mimeType });
     } catch (e) {
       setFailed(t("browser.unreadable", { reason: e.message }));
     } finally {
@@ -210,6 +215,9 @@ export default function Browser() {
   const emptyTrash =
     page === "trash" && shown.space && shown.deleted.length > 0 && nav.ask("empty", shown.space.id, shown.space.name);
   const places = shown ? crumbs(page, shown, nav, t) : [];
+  // the picture comes beside the host's result, a document a click opened has none
+  const picture = page === "read" && shown === result && shown.pictured && content.find((c) => c.type === "image");
+  const openLink = page === "read" && nav.link(shown.link);
 
   return (
     <ViewFrame ready={!!shown} error={error} waiting={t("common.waiting")}>
@@ -219,17 +227,20 @@ export default function Browser() {
             <BreadcrumbList>
               {places.map((p, i) => {
                 const last = i === places.length - 1;
+                // the separator is an item of the list of its own, beside the places
                 return (
-                  <BreadcrumbItem key={i}>
+                  <Fragment key={i}>
                     {i > 0 && <BreadcrumbSeparator />}
-                    {last || !p.open ? (
-                      <BreadcrumbPage className={last ? "font-semibold" : "text-muted-foreground"}>{p.label}</BreadcrumbPage>
-                    ) : (
-                      <BreadcrumbLink render={<button type="button" onClick={p.open} />}>
-                        {p.label}
-                      </BreadcrumbLink>
-                    )}
-                  </BreadcrumbItem>
+                    <BreadcrumbItem>
+                      {last || !p.open ? (
+                        <BreadcrumbPage className={last ? "font-semibold" : "text-muted-foreground"}>{p.label}</BreadcrumbPage>
+                      ) : (
+                        <BreadcrumbLink render={<button type="button" onClick={p.open} />}>
+                          {p.label}
+                        </BreadcrumbLink>
+                      )}
+                    </BreadcrumbItem>
+                  </Fragment>
                 );
               })}
             </BreadcrumbList>
@@ -240,6 +251,11 @@ export default function Browser() {
               <Button variant="outline" size="sm" onClick={newFolder}>
                 <FolderPlusIcon />
                 {t("browser.newFolder")}
+              </Button>
+            )}
+            {openLink && (
+              <Button variant="ghost" size="sm" onClick={openLink}>
+                <ExternalLinkIcon /> {t("common.openInOpenCloud")}
               </Button>
             )}
             {emptyTrash && (
@@ -272,8 +288,16 @@ export default function Browser() {
           {page === "outgoing" && <Outgoing shared={shown.shared} nav={nav} />}
           {page === "documents" && <Documents shelf={shown} nav={nav} />}
           {page === "apps" && <Apps apps={shown.apps} />}
-          {page === "read" && (
-            <Text text={shown.read.text} mimeType={shown.read.mimeType} path={shown.read.path} open={(url) => app.openLink({ url })} />
+          {/* a frame grows with its content, so a picture's height in vh would shrink with it */}
+          {picture && (
+            <img
+              src={`data:${picture.mimeType};base64,${picture.data}`}
+              alt={shown.path}
+              className="mx-auto max-h-[32rem] max-w-full rounded-md object-contain"
+            />
+          )}
+          {page === "read" && !picture && (
+            <Text text={shown.text ?? ""} mimeType={shown.mimeType} path={shown.path} open={(url) => app.openLink({ url })} />
           )}
         </CardContent>
       </Card>

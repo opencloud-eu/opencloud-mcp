@@ -21,9 +21,9 @@ depends = ["ui"]
 run = "go build -trimpath -o bin/opencloud-mcp ./cmd/opencloud-mcp"
 
 [tasks.test]
-description = "the unit tests against the in-repo fake OpenCloud, and the live test, which skips without a local OpenCloud"
+description = "the unit tests against the in-repo fake OpenCloud, the live test, which skips without a local OpenCloud, and the views' tests with Vitest"
 depends = ["ui"]
-run = "go test -race ./..."
+run = ["go test -race ./...", "node_modules/.bin/vitest run"]
 
 [tasks."test:live"]
 description = "the tests with the live test against the compose demo, as alice with bob as the second user"

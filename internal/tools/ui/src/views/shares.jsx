@@ -171,8 +171,13 @@ function Found({ found }) {
   );
 }
 
+// the view as the host connects it
 export default function Shares() {
-  const { app, result, error } = useView("shares");
+  return <SharesView {...useView("shares")} />;
+}
+
+// SharesView is the view of a result, apart from the host it comes through
+export function SharesView({ app, result, error }) {
   const { t } = useTranslation();
 
   // the shares of an item carry grants, null when there are none

@@ -19,8 +19,6 @@ import (
 func (t *tools) fileTools(s *mcp.Server) {
 	t.addBrowser(s)
 
-	t.addDocument(s)
-
 	add(t, s, &mcp.Tool{
 		Name:        "list_folder",
 		Title:       "List a folder",
@@ -33,18 +31,18 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
-			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + inDocumentView,
+			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + textInView,
 		Annotations: readOnly("Read a file"),
-		Meta:        withView(documentView),
+		Meta:        withView(browserView),
 	}, t.readFile)
 
 	add(t, s, &mcp.Tool{
 		Name:  "read_section",
 		Title: "Read a section of a document",
 		Description: "Read one section of a markdown document by its heading, with everything under it down to the next heading " +
-			"of its level. The exact heading wins, else the first that contains the words." + inDocumentView,
+			"of its level. The exact heading wins, else the first that contains the words." + textInView,
 		Annotations: readOnly("Read a section of a document"),
-		Meta:        withView(documentView),
+		Meta:        withView(browserView),
 	}, t.readSection)
 
 	add(t, s, &mcp.Tool{
@@ -118,7 +116,7 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Title:       "Preview an image",
 		Description: "Show an image, or the thumbnail OpenCloud makes of a document, as an image.",
 		Annotations: readOnly("Preview an image"),
-		Meta:        withView(documentView),
+		Meta:        withView(browserView),
 	}, t.previewImage)
 
 	add(t, s, &mcp.Tool{
@@ -233,7 +231,7 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 	return text(b.String()), listing{Space: sp, Path: dir, Entries: entries}, nil
 }
 
-// reading is a document as the document view shows it: its text as cut for the model, without the
+// reading is a document as the browser shows it: its text as cut for the model, without the
 // outline the model gets beside it
 type reading struct {
 	Space    opencloud.Space `json:"space"`

@@ -1,7 +1,7 @@
 # Development
 
 ``` console
-mise run test       # unit tests against an in-repo fake OpenCloud, and the live test
+mise run test       # unit tests against an in-repo fake OpenCloud, the live test, the views' tests
 mise run test:live  # the same with the live test against the demo, as alice and bob
 mise run lint       # go vet and golangci-lint
 mise run run        # the server on stdio
@@ -20,6 +20,13 @@ document's text needs OpenCloud's full-text search, the demo's Tika; without it 
 
 A second live test signs alice in at the demo's Rauthy with a password and reaches its OpenCloud
 through the server with that token; it skips without `docker compose up opencloud`.
+
+The views' tests (`internal/tools/ui/src/views.test.jsx`, Vitest in jsdom) render every view with
+a result of each of its tools, from `internal/tools/testdata/views`. A Go test calls every tool
+with a view against the fake OpenCloud and fails when a result is no longer the one stored there;
+`go test ./internal/tools -run TestTheViewsGetTheResultsOfTheirTools -update` writes them anew,
+and the views' tests then show what the new shape breaks. A word missing from a language, a word
+missing in both, and every warning of React fail them.
 
 Dependencies beyond the go-sdk: [go-oidc](https://github.com/coreos/go-oidc) checks access tokens
 against the provider's discovery and rotating keys, which the go-sdk leaves to the server; it is

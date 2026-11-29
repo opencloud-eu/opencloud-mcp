@@ -1,0 +1,24 @@
+{
+  "structuredContent": {
+    "changed": [
+      "drafts/old.md"
+    ],
+    "entries": [
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f6472616674732f6f6c642e6d64",
+        "mimeType": "text/markdown",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "drafts/old.md",
+        "size": 122
+      }
+    ],
+    "path": "drafts",
+    "space": {
+      "etag": "\"21\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}

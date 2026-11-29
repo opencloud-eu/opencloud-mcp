@@ -1,6 +1,6 @@
 // the MCP Apps views: the component of internal/tools/ui/src/views that VIEW names, on the page
 // all views share, built into one HTML file with everything inline for go:embed; mise run ui
-// builds each component
+// builds each component, and mise run test tests them all with Vitest
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,7 +10,7 @@ import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 const view = process.env.VIEW;
-if (!view) {
+if (!view && !process.env.VITEST) {
   throw new Error("VIEW names the component of internal/tools/ui/src/views to build");
 }
 
@@ -28,6 +28,8 @@ export default defineConfig({
   resolve: { alias: { view: `${src}/views/${view}.jsx`, "@": src } },
   define: { OPENCLOUD_ROLES: JSON.stringify(roles) },
   logLevel: "warn",
+  // the results of the tools come from the Go test that writes them, see internal/tools/shapes_test.go
+  test: { environment: "jsdom", include: ["**/*.test.{js,jsx}"] },
   build: {
     rolldownOptions: {
       input: `${src}/index.html`,

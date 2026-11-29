@@ -80,7 +80,7 @@ reaches main through a tested PR. The PR title and its `Type:*` label are the ch
 - What lists spaces, folders or files goes into the one view `browser`, its pages in
   `src/browser`: LibreChat shows one view at a time, so a second view of the same kind would make
   the model open several. A new tool of that kind adds a page and its shape to `pageOf` in
-  `views/browser.jsx`; a view of its own is for what reads differently, like a document or a diff.
+  `views/browser.jsx`; a view of its own is for what reads differently, like people or a timeline.
 - The components are shadcn/ui on Base UI (`components.json`, style base-nova) in
   `src/components/ui`, copied in and ours to change: `npx shadcn add <name>` adds one. A component
   comes with the first view that needs it. `@` is `src`, in `vite.config.js` and `jsconfig.json`.
@@ -92,6 +92,9 @@ reaches main through a tested PR. The PR title and its `Type:*` label are the ch
   `theme.json` of the release go.mod pins, and `useView` sets them as `--oc-role-*` from the host's
   theme.
 - The image takes the build from the context: `mise run image`, not a bare `docker build`.
+- Each view's default export is the host shell, `<Name>View` the rendering the tests use. A tool
+  that gets a view needs a step in `internal/tools/shapes_test.go` (it fails without one), then
+  `-update`; a browser tool also goes into `pages` of `src/views.test.jsx`.
 - `--views` and a client without MCP Apps take a tool's view away through `withoutView`: it drops
-  `_meta.ui` and cuts `inView` or `inDocumentView` off the end of the description, so a tool's
+  `_meta.ui` and cuts `inView` or `textInView` off the end of the description, so a tool's
   description says its view last, with one of the two.

@@ -25,8 +25,13 @@ const pages = [
 ];
 const pageOf = (r) => pages.find(([is]) => is(r));
 
+// the view as the host connects it
 export default function History() {
-  const { app, can, result, error } = useView("history");
+  return <HistoryView {...useView("history")} />;
+}
+
+// HistoryView is the view of a result, apart from the host it comes through
+export function HistoryView({ app, can, result, error }) {
   const { t } = useTranslation();
   // the notifications left after a dismissal in place, over the host's result
   const [opened, setOpened] = useState(null);

@@ -202,7 +202,7 @@ host allows.
 
 Which views there are is decided twice:
 
-- `--views` names the views the server offers, `browser`, `document`, `shares` and `history`, all
+- `--views` names the views the server offers, `browser`, `shares` and `history`, all
   by default, `none` for none. A tool whose view is left out has no `_meta.ui` and answers as text
   alone, and its description says nothing of a view; with no tool in a view the server gives no
   instructions.
@@ -221,19 +221,21 @@ The tools that list spaces, folders or files share one view, `ui://opencloud/bro
 such as LibreChat shows one view at a time. The view tells the tools' results apart by their shape
 and starts each under a breadcrumb from Spaces:
 
-| Tool                       | What it shows                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `list_spaces`              | the spaces as tiles, personal first, each with its quota                                                |
-| `get_space`                | a space with its description, its quota as a bar, readme and link                                       |
-| `list_folder`              | a folder as a table, folders first, sortable by name, size and change, with tags                        |
-| `get_item`                 | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
-| `search`, `list_favorites` | the hits as a table, best first, each with its space and folder and the words that matched              |
-| `list_tags`                | the tags in use, each a button that searches for it                                                     |
-| `list_documents`           | the readable documents of a space as a table, each with its title, opening its details                  |
-| `list_apps`                | the apps OpenCloud opens files with as a table, with the types each opens and creates                   |
-| `list_trash`               | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
-| `list_shared_with_me`      | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
-| `list_shared_by_me`        | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
+| Tool                        | What it shows                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `list_spaces`               | the spaces as tiles, personal first, each with its quota                                                |
+| `get_space`                 | a space with its description, its quota as a bar, readme and link                                       |
+| `list_folder`               | a folder as a table, folders first, sortable by name, size and change, with tags                        |
+| `get_item`                  | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
+| `search`, `list_favorites`  | the hits as a table, best first, each with its space and folder and the words that matched              |
+| `list_tags`                 | the tags in use, each a button that searches for it                                                     |
+| `list_documents`            | the readable documents of a space as a table, each with its title, opening its details                  |
+| `list_apps`                 | the apps OpenCloud opens files with as a table, with the types each opens and creates                   |
+| `list_trash`                | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
+| `list_shared_with_me`       | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
+| `list_shared_by_me`         | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
+| `read_file`, `read_section` | the text: markdown rendered, other text as written, with a button that opens the file in OpenCloud      |
+| `preview_image`             | the picture of the file, with a button that opens it in OpenCloud                                       |
 
 A change shows its result in the browser too. `create_space`, `update_space`, `disable_space` and
 `restore_space` show the space as `get_space` does, read again after the change, a disabled one
@@ -244,12 +246,10 @@ into another space shows the folder there, and a deleted item leaves its folder 
 the same way; the tags the item has after `add_tags` or `remove_tags` are in their text and on its row.
 When that read fails, the view shows less, and the change still counts as done.
 
-`read_file` and `read_section` show the text in `ui://opencloud/document`: markdown rendered with
-GitHub's tables, strikethrough and task lists, other text as written, under the file's name, space
-and folder, with a button that opens it in OpenCloud. The view gets the text as the model does, cut
-at the same length, without the outline; a link in the markdown opens through the host, an image
-shows its words. `preview_image` shows its picture there the same way, under the file's name, space
-and folder.
+A document reads the same wherever it opens, from `read_file`, `read_section` or a click on Read:
+markdown rendered with GitHub's tables, strikethrough and task lists, other text as written, under
+the breadcrumb to its folder. The view gets the text as the model does, cut at the same length,
+without the outline; a link in the markdown opens through the host, an image shows its words.
 
 `list_permissions` and `list_space_members` show who has access in `ui://opencloud/shares`, under
 the name of the file, folder or space and a button that opens it in OpenCloud: people and groups

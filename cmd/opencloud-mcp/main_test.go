@@ -60,8 +60,8 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 		t.Errorf("toolsets %+v %v", cfg, err)
 	}
 
-	cfg, err = configure([]string{"--views", " Browser, document,,"}, e, io.Discard)
-	if err != nil || !slices.Equal(cfg.views, []string{"browser", "document"}) {
+	cfg, err = configure([]string{"--views", " Browser, history,,"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.views, []string{"browser", "history"}) {
 		t.Errorf("views %+v %v", cfg, err)
 	}
 
@@ -127,7 +127,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
-		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, document, shares, history, or none`},
+		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, shares, history, or none`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":8090"}, with(nil, map[string]string{envUser: "alice", envToken: token}), "loopback only, not :8090"},

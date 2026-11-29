@@ -71,7 +71,7 @@
     "views": {
       "type": "string",
       "title": "Views",
-      "description": "The views to show results in, comma separated: browser, document, shares, history. Empty for all, none for none",
+      "description": "The views to show results in, comma separated: browser, shares, history. Empty for all, none for none",
       "default": "",
       "required": false
     }

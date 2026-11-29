@@ -527,7 +527,7 @@ func TestTheFileToolsWork(t *testing.T) {
 		t.Errorf("the preview is %dx%d %v, want 512x256", cfg.Width, cfg.Height, err)
 	}
 
-	// the document view shows the picture under the file's name and space
+	// the browser shows the picture under the file's space and folder
 	if shown, _ := res.StructuredContent.(map[string]any); shown["pictured"] != true || shown["path"] != "team.png" ||
 		shown["space"].(map[string]any)["name"] != "Docs" {
 		t.Errorf("what the view of a preview shows %v", res.StructuredContent)
@@ -1069,7 +1069,7 @@ func TestTheSpacesFoldersAndHitsAreShownInTheBrowser(t *testing.T) {
 	}
 }
 
-func TestADocumentIsShownInItsView(t *testing.T) {
+func TestADocumentIsShownInTheBrowser(t *testing.T) {
 	cs, _ := connect(t)
 
 	tools, err := cs.ListTools(t.Context(), nil)
@@ -1077,12 +1077,12 @@ func TestADocumentIsShownInItsView(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const view = "ui://opencloud/document"
+	const view = "ui://opencloud/browser"
 
-	for _, tool := range []string{"read_file", "read_section"} {
+	for _, tool := range []string{"read_file", "read_section", "preview_image"} {
 		i := slices.IndexFunc(tools.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
 		if ui, _ := tools.Tools[i].Meta["ui"].(map[string]any); ui["resourceUri"] != view ||
-			!strings.HasSuffix(tools.Tools[i].Description, inDocumentView) {
+			tool != "preview_image" && !strings.HasSuffix(tools.Tools[i].Description, textInView) {
 			t.Errorf("%s names no view or lets the model repeat the text: %v %q", tool, tools.Tools[i].Meta, tools.Tools[i].Description)
 		}
 	}
@@ -1811,7 +1811,7 @@ func viewsOf(t *testing.T, cs *mcp.ClientSession) map[string]string {
 	out := map[string]string{}
 	for _, tool := range res.Tools {
 		ui, _ := tool.Meta["ui"].(map[string]any)
-		said := strings.HasSuffix(tool.Description, inView) || strings.HasSuffix(tool.Description, inDocumentView)
+		said := strings.HasSuffix(tool.Description, inView) || strings.HasSuffix(tool.Description, textInView)
 		if ui == nil && said {
 			t.Errorf("%s has no view but speaks of one: %q", tool.Name, tool.Description)
 		}
@@ -1839,7 +1839,7 @@ func TestAClientThatShowsNoViewsGetsTheToolsAsText(t *testing.T) {
 		t.Errorf("the instructions are %q", got)
 	}
 
-	if views := viewsOf(t, bare(t, Options{})); views["list_folder"] != browserView.URI || views["read_file"] != documentView.URI {
+	if views := viewsOf(t, bare(t, Options{})); views["list_folder"] != browserView.URI || views["read_file"] != browserView.URI {
 		t.Errorf("a client that shows views gets %v", views)
 	}
 
@@ -1850,19 +1850,19 @@ func TestAClientThatShowsNoViewsGetsTheToolsAsText(t *testing.T) {
 }
 
 func TestTheViewsLeftOutAnswerAsText(t *testing.T) {
-	cs := bare(t, Options{Views: []string{"document"}})
+	cs := bare(t, Options{Views: []string{"history"}})
 
 	views := viewsOf(t, cs)
-	if views["list_folder"] != "" || views["list_trash"] != "" || views["read_file"] != documentView.URI {
-		t.Errorf("with the document view alone %v", views)
+	if views["list_folder"] != "" || views["read_file"] != "" || views["list_versions"] != historyView.URI {
+		t.Errorf("with the history view alone %v", views)
 	}
 
 	if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: browserView.URI}); err == nil {
 		t.Error("the browser left out is still served")
 	}
 
-	if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: documentView.URI}); err != nil {
-		t.Errorf("the document view: %v", err)
+	if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: historyView.URI}); err != nil {
+		t.Errorf("the history view: %v", err)
 	}
 
 	if cs.InitializeResult().Instructions == "" {

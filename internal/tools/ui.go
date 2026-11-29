@@ -26,30 +26,21 @@ const appMIME = "text/html;profile=mcp-app"
 const uiExtension = "io.modelcontextprotocol/ui"
 
 // browserView shows the spaces, a space, a folder, an item, search hits, the tags, the trash, the
-// shares, the documents of a space and the apps as their tools give them, and a space or a folder
-// after a change, in one view: a host such as LibreChat opens one view at a time, and the view
-// moves between them by calling the tools itself.
+// shares, the documents of a space and the apps as their tools give them, a document read or a
+// picture of a file, and a space or a folder after a change, in one view: a host such as LibreChat
+// opens one view at a time, and the view moves between them by calling the tools itself.
 var browserView = &mcp.Resource{
 	URI:   "ui://opencloud/browser",
 	Name:  "browser",
 	Title: "The spaces and their files",
 	Description: "The spaces, a space, a folder, search hits, the tags, the trash, the shares, the documents of a space or the apps, " +
 		"as list_spaces, get_space, list_folder, get_item, search, list_favorites, list_tags, list_trash, list_shared_with_me, " +
-		"list_shared_by_me, list_documents and list_apps give them; a space after " +
+		"list_shared_by_me, list_documents and list_apps give them; a document or a section of it as read_file and " +
+		"read_section give it, or the picture preview_image gives of a file; a space after " +
 		"create_space, update_space, disable_space or restore_space as get_space gives it, and a folder after " +
 		"write_file, create_folder, move_item, copy_item, delete_item, restore_from_trash, restore_version, add_tags or " +
 		"remove_tags, what they made or changed marked.",
 	MIMEType: appMIME,
-}
-
-// documentView shows a document as read_file and read_section give it: markdown as markdown, any
-// other text as written; and the picture preview_image gives of a file.
-var documentView = &mcp.Resource{
-	URI:         "ui://opencloud/document",
-	Name:        "document",
-	Title:       "A document",
-	Description: "A document or a section of it, as read_file and read_section give it, or the picture preview_image gives of a file.",
-	MIMEType:    appMIME,
 }
 
 // sharesView shows who has access to a file, folder or space and its links, as list_permissions
@@ -79,7 +70,7 @@ var historyView = &mcp.Resource{
 }
 
 // allViews are the views the server may offer.
-var allViews = []*mcp.Resource{browserView, documentView, sharesView, historyView}
+var allViews = []*mcp.Resource{browserView, sharesView, historyView}
 
 // Views are the names of the views.
 var Views = func() []string {
@@ -117,7 +108,7 @@ func withoutView(tool *mcp.Tool) *mcp.Tool {
 		out.Meta = nil
 	}
 
-	out.Description = strings.TrimSuffix(strings.TrimSuffix(tool.Description, inView), inDocumentView)
+	out.Description = strings.TrimSuffix(strings.TrimSuffix(tool.Description, inView), textInView)
 
 	return &out
 }
@@ -127,9 +118,9 @@ func withoutView(tool *mcp.Tool) *mcp.Tool {
 const inView = " Where the client shows MCP Apps, the user sees the result in a view already: answer on " +
 	"what stands out instead of listing the items again."
 
-// inDocumentView ends the description of a tool the document view shows, as inView does for the
-// browser: the model is to work with the text, not to repeat it.
-const inDocumentView = " Where the client shows MCP Apps, the user sees the text in a view already: answer what was " +
+// textInView ends the description of a tool that shows a document's text in the browser, as inView
+// does for a list: the model is to work with the text, not to repeat it.
+const textInView = " Where the client shows MCP Apps, the user sees the text in a view already: answer what was " +
 	"asked of it instead of repeating it."
 
 // addShares serves sharesView, as addBrowser does the browser; its Copy of a link needs the
@@ -152,11 +143,6 @@ func (t *tools) addBrowser(s *mcp.Server) {
 // addHistory serves historyView, as addBrowser does the browser.
 func (t *tools) addHistory(s *mcp.Server) {
 	t.addView(s, historyView)
-}
-
-// addDocument serves documentView, as addBrowser does the browser.
-func (t *tools) addDocument(s *mcp.Server) {
-	t.addView(s, documentView)
 }
 
 // addView serves v where the server offers it.

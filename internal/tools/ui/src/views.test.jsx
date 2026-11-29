@@ -1,0 +1,179 @@
+// every view with the results of its tools as the server gives them: TestTheViewsGetTheResultsOfTheirTools
+// of internal/tools writes them, so a result whose shape changes reaches these tests
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import i18n from "@/shared/i18n";
+import { BrowserView, crumbs, pageOf, resource } from "@/views/browser";
+import { HistoryView } from "@/views/history";
+import { SharesView } from "@/views/shares";
+
+const shapes = resolve(import.meta.dirname, "../../testdata/views");
+const results = Object.fromEntries(
+  readdirSync(shapes).map((f) => [basename(f, ".json"), JSON.parse(readFileSync(resolve(shapes, f), "utf8"))]),
+);
+
+const views = { browser: BrowserView, history: HistoryView, shares: SharesView };
+
+// the page of the browser each of its tools opens
+const pages = {
+  list_spaces: "spaces",
+  get_space: "space",
+  create_space: "space",
+  update_space: "space",
+  disable_space: "space",
+  restore_space: "space",
+  list_folder: "folder",
+  create_folder: "folder",
+  write_file: "folder",
+  copy_item: "folder",
+  move_item: "folder",
+  delete_item: "folder",
+  add_tags: "folder",
+  remove_tags: "folder",
+  restore_from_trash: "folder",
+  restore_version: "folder",
+  get_item: "item",
+  read_file: "read",
+  read_section: "read",
+  preview_image: "read",
+  search: "hits",
+  list_favorites: "hits",
+  list_tags: "tags",
+  list_trash: "trash",
+  delete_from_trash: "trash",
+  empty_trash: "trash",
+  list_shared_with_me: "received",
+  list_shared_by_me: "outgoing",
+  list_documents: "documents",
+  list_apps: "apps",
+};
+
+// a host that relays every call and answers each with the result of that tool
+const host = () => ({
+  callServerTool: vi.fn(async ({ name }) => results[name] ?? { isError: true, content: [{ type: "text", text: name }] }),
+  readServerResource: vi.fn(async ({ uri }) => ({ contents: [{ uri, mimeType: "text/markdown", text: "# Read\n\nin place" }] })),
+  openLink: vi.fn(async () => ({})),
+  getHostCapabilities: () => ({ serverTools: {}, serverResources: {} }),
+});
+
+const show = (name, app = host()) => {
+  const { view, structuredContent, content = [] } = results[name];
+  const View = views[view];
+  render(<View app={app} can={() => true} result={structuredContent} content={content} error="" />);
+  return app;
+};
+
+// a word a view shows without a translation, and what React warns about, fail the test
+let missing, warned;
+beforeEach(async () => {
+  missing = [];
+  warned = [];
+  i18n.options.saveMissing = true;
+  i18n.options.missingKeyHandler = (_lngs, _ns, key) => missing.push(key);
+  await i18n.changeLanguage("en");
+  vi.spyOn(console, "error").mockImplementation((...args) => warned.push(args.join(" ")));
+  vi.spyOn(console, "warn").mockImplementation((...args) => warned.push(args.join(" ")));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  expect(missing).toEqual([]);
+  expect(warned).toEqual([]);
+});
+
+describe("every result", () => {
+  test.each(Object.keys(results))("%s renders without a missing word", (name) => {
+    show(name);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body.textContent).not.toContain(i18n.t("common.waiting"));
+  });
+
+  test.each(Object.keys(results))("%s renders in German", async (name) => {
+    await i18n.changeLanguage("de");
+    show(name);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the browser", () => {
+  const browser = Object.keys(results).filter((n) => results[n].view === "browser");
+
+  test("knows every tool it shows", () => {
+    expect(browser.toSorted()).toEqual(Object.keys(pages).toSorted());
+  });
+
+  test.each(browser)("opens the page of %s", (name) => {
+    expect(pageOf(results[name].structuredContent)).toBe(pages[name]);
+  });
+
+  test("puts a document under the breadcrumb to its folder", () => {
+    const r = results.read_file.structuredContent;
+    const nav = { spaces: () => undefined, folder: (id, path) => `${id}:${path}` };
+    const t = (k) => k;
+    expect(crumbs("read", r, nav, t)).toEqual([
+      { label: "browser.spaces", open: undefined },
+      { label: r.space.name, open: `${r.space.id}:` },
+      { label: "restore.md", open: `${r.space.id}:restore.md` },
+    ]);
+  });
+
+  test("names a document's resource with each segment escaped", () => {
+    expect(resource("storage$docs!a", "guides/a b#.md")).toBe("opencloud:///spaces/storage%24docs!a/guides/a%20b%23.md");
+  });
+
+  test("shows a picture beside the result", () => {
+    show("preview_image");
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+  });
+
+  test("opens a space of the tiles with get_space", async () => {
+    const app = show("list_spaces");
+    const name = results.list_spaces.structuredContent.spaces[0].name;
+    fireEvent.click(screen.getAllByText(name)[0]);
+    await waitFor(() => expect(app.callServerTool).toHaveBeenCalled());
+    expect(app.callServerTool.mock.calls[0][0].name).toBe("get_space");
+  });
+
+  test("lists a document's folder from its breadcrumb", async () => {
+    const app = show("read_file");
+    const r = results.read_file.structuredContent;
+    fireEvent.click(screen.getByRole("button", { name: r.space.name }));
+    await waitFor(() => expect(app.callServerTool).toHaveBeenCalled());
+    expect(app.callServerTool.mock.calls[0][0]).toEqual({ name: "list_folder", arguments: { space: r.space.id, path: "" } });
+    await screen.findByText("guides");
+  });
+});
+
+describe("the words", () => {
+  const en = JSON.parse(readFileSync(resolve(import.meta.dirname, "locales/en.json"), "utf8"));
+  const de = JSON.parse(readFileSync(resolve(import.meta.dirname, "locales/de.json"), "utf8"));
+  const keys = (o, at = "") =>
+    Object.entries(o).flatMap(([k, v]) => (typeof v === "object" ? keys(v, `${at}${k}.`) : [`${at}${k}`]));
+
+  test("are in English and German alike", () => {
+    expect(keys(de).toSorted()).toEqual(keys(en).toSorted());
+  });
+
+  test("that a view names are all there", () => {
+    const named = new Set();
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, e.name);
+        if (e.isDirectory()) {
+          walk(path);
+        } else if (/\.jsx?$/.test(e.name) && !e.name.includes(".test.")) {
+          for (const [, call, trans] of readFileSync(path, "utf8").matchAll(/\bt\("([^"]+)"|i18nKey="([^"]+)"/g)) {
+            named.add(call ?? trans);
+          }
+        }
+      }
+    };
+    walk(import.meta.dirname);
+    const all = new Set(keys(en));
+    expect([...named].filter((k) => !all.has(k) && !all.has(`${k}_one`))).toEqual([]);
+  });
+});

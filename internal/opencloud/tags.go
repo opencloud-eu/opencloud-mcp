@@ -8,7 +8,8 @@ import (
 )
 
 // Tags are the tags in use on what the user sees, by LibreGraph's GET
-// /v1.0/extensions/org.libregraph/tags.
+// /v1.0/extensions/org.libregraph/tags. OpenCloud gathers them from its search index, so a tag just
+// set comes a moment later.
 func (c *Client) Tags(ctx context.Context) ([]string, error) {
 	var page struct {
 		Value []string `json:"value"`

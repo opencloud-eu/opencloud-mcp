@@ -168,7 +168,7 @@ the views. The rest is in [Demo](docs/demo.md).
 | Sign-in      | app token (basic auth) or MCP authorization with OpenID Connect and token exchange (RFC 8693) |
 | Tools        | 57 in 10 toolsets, limited with `--toolsets`, read only with `--read-only`  |
 | APIs         | LibreGraph, WebDAV, OCS and the app provider                                |
-| Views        | browser, document, shares and history for MCP Apps hosts, picked with `--views` |
+| Views        | browser, shares and history for MCP Apps hosts, picked with `--views` |
 | Resources    | documents as `opencloud:///spaces/<space id>/<path>`, with change notices   |
 | Left out     | admin and education routes, credentials, locks, binary uploads; see [why](docs/tools.md#left-out) |
 | Tested with  | OpenCloud 9.2.0                                                             |

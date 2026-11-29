@@ -989,7 +989,14 @@ func TestLiveAFileIsTaggedAndUntagged(t *testing.T) {
 		t.Errorf("untagged %v %v", tags, err)
 	}
 
-	if all, err := c.Tags(t.Context()); err != nil || !slices.Contains(all, "paid") {
+	// OpenCloud gathers the tags in use from its search index, which takes a tag in the background
+	all, err := c.Tags(t.Context())
+	for deadline := time.Now().Add(30 * time.Second); err == nil && !slices.Contains(all, "paid") && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		all, err = c.Tags(t.Context())
+	}
+
+	if err != nil || !slices.Contains(all, "paid") {
 		t.Errorf("the tags in use %v %v", all, err)
 	}
 

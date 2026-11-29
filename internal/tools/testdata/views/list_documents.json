@@ -1,0 +1,30 @@
+{
+  "structuredContent": {
+    "documents": [
+      {
+        "lastModified": "2026-01-15T09:30:00Z",
+        "mimeType": "text/markdown",
+        "path": "guides/install.md",
+        "size": 5,
+        "title": "install.md",
+        "uri": "opencloud:///spaces/storage$docs/guides/install.md"
+      },
+      {
+        "lastModified": "2026-01-15T09:30:00Z",
+        "mimeType": "text/markdown",
+        "path": "restore.md",
+        "size": 122,
+        "title": "Restore",
+        "uri": "opencloud:///spaces/storage$docs/restore.md"
+      }
+    ],
+    "etag": "\"26\"",
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}
