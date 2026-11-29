@@ -14,7 +14,7 @@ import Notifications from "@/history/Notifications";
 import Versions from "@/history/Versions";
 import { itemName, itemPlace } from "@/shared/format";
 import ViewFrame from "@/shared/ViewFrame";
-import { useView } from "@/shared/view";
+import { notRun, useView } from "@/shared/view";
 
 // which tool's result it is, by what it holds, and the word of its title
 const pages = [
@@ -54,6 +54,9 @@ export function HistoryView({ app, can, result, error }) {
     setBusy(true);
     try {
       const r = await app.callServerTool({ name: "dismiss_notifications", arguments: { ids: [id] } });
+      if (notRun(r)) {
+        return;
+      }
       if (r.isError || !r.structuredContent) {
         setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
         return;

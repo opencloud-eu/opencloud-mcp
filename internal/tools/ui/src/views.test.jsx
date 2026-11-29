@@ -146,6 +146,19 @@ describe("the browser", () => {
     expect(app.callServerTool.mock.calls[0][0]).toEqual({ name: "list_folder", arguments: { space: r.space.id, path: "" } });
     await screen.findByText("guides");
   });
+
+  // a host's answer to a call the user cancelled
+  test("keeps its page and says nothing when the host does not run a call", async () => {
+    const app = host();
+    app.callServerTool.mockResolvedValue({ content: [], isError: true });
+    show("read_file", app);
+    const r = results.read_file.structuredContent;
+    fireEvent.click(screen.getByRole("button", { name: r.space.name }));
+    await waitFor(() => expect(app.callServerTool).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: r.space.name })).toBeTruthy();
+  });
 });
 
 describe("the words", () => {

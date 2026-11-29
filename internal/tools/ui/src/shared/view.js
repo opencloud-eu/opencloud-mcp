@@ -31,6 +31,11 @@ theme();
 // the _meta key under which every result of the server names the tools it offers
 const offeredKey = "opencloud.eu/tools";
 
+// a call the host did not run, as when the user cancelled it, comes back as an error without a
+// word, the server's errors always say what failed; a view leaves its page as it was, the host
+// says why if anything
+export const notRun = (r) => r.isError && !r.content?.some((c) => c.type === "text" && c.text);
+
 // useView connects the view name to its host: result is the tool's structuredContent once it
 // comes, content the rest of the result, like an image, error what went wrong instead; can says
 // whether the view may call a tool, as the host passes calls and the server offers it

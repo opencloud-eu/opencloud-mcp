@@ -34,7 +34,7 @@ import Tags from "@/browser/Tags";
 import Trash from "@/browser/Trash";
 import Text from "@/shared/Text";
 import ViewFrame from "@/shared/ViewFrame";
-import { useView } from "@/shared/view";
+import { notRun, useView } from "@/shared/view";
 
 // which tool's result it is, by the list it holds; get_item gives an item, which names its space by
 // id; get_space and the tools that change a space give a space and none of them
@@ -122,6 +122,9 @@ export function BrowserView({ app, can, result, content, error }) {
     setBusy(true);
     try {
       const r = await app.callServerTool({ name: "open_in_app", arguments: { space, path } });
+      if (notRun(r)) {
+        return;
+      }
       if (r.isError || !r.structuredContent?.link) {
         setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("browser.noApp"));
         return;
@@ -139,6 +142,9 @@ export function BrowserView({ app, can, result, content, error }) {
     setBusy(true);
     try {
       const r = await app.callServerTool({ name, arguments: args });
+      if (notRun(r)) {
+        return;
+      }
       if (r.isError || !r.structuredContent) {
         setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
         return;
@@ -157,6 +163,9 @@ export function BrowserView({ app, can, result, content, error }) {
     setBusy(true);
     try {
       const r = await app.callServerTool({ name, arguments: args });
+      if (notRun(r)) {
+        return;
+      }
       if (r.isError || !r.structuredContent?.id) {
         setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
         return;
