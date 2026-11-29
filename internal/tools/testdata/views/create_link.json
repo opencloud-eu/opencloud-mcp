@@ -18,8 +18,8 @@
     "path": "guides",
     "roles": [
       {
-        "description": "Can view a folder",
-        "id": "view-folder",
+        "description": "Can view a file or folder",
+        "id": "view",
         "name": "Can view"
       },
       {

@@ -32,8 +32,8 @@
     "path": "guides/install.md",
     "roles": [
       {
-        "description": "Can view a file",
-        "id": "view-file",
+        "description": "Can view a file or folder",
+        "id": "view",
         "name": "Can view"
       },
       {

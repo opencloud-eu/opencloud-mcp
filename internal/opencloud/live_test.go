@@ -742,6 +742,14 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Errorf("the permissions %+v %v", perms, err)
 	}
 
+	// OpenCloud has one role to view files and folders both
+	roles, err := c.Roles(t.Context())
+	if err != nil || !slices.ContainsFunc(roles, func(r Role) bool {
+		return r.Name == "Can view" && slices.Contains(r.On, "file") && slices.Contains(r.On, "folder")
+	}) {
+		t.Errorf("the roles %+v %v", roles, err)
+	}
+
 	byMe, err := c.SharedByMe(t.Context())
 	if i := slices.IndexFunc(byMe, func(o Outgoing) bool { return o.Path == name }); err != nil || i < 0 || byMe[i].SpaceName != personal.Name || len(byMe[i].Grants) != 2 ||
 		!strings.Contains(byMe[i].Link, "/f/") {

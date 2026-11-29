@@ -7,7 +7,7 @@
             "expires": "2026-01-15T09:30:00Z",
             "id": "share-13",
             "role": "Can view",
-            "roleId": "view-file",
+            "roleId": "view",
             "to": {
               "id": "user-bob",
               "kind": "user",

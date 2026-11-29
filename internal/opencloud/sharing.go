@@ -20,8 +20,8 @@ type Role struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// On names what it is for: file, folder or space.
-	On string `json:"on,omitempty"`
+	// On names what it is for: file, folder or space, one role often for several.
+	On []string `json:"on,omitempty"`
 }
 
 // Grant is a share with a user or group, or a link.
@@ -74,14 +74,13 @@ func (c *Client) Roles(ctx context.Context) ([]Role, error) {
 	for _, d := range defs {
 		r := Role{ID: d.GetId(), Name: d.GetDisplayName(), Description: d.GetDescription()}
 
-		for _, p := range d.RolePermissions {
-			switch cond := p.GetCondition(); {
-			case strings.Contains(cond, "@Resource.Root"):
-				r.On = "space"
-			case strings.Contains(cond, "@Resource.Folder"):
-				r.On = "folder"
-			case strings.Contains(cond, "@Resource.File"):
-				r.On = "file"
+		// OpenCloud gives a role a permission per kind of item, "Can view" one for files and one for
+		// folders, and federated ones beside them
+		for _, kind := range []struct{ cond, on string }{{"@Resource.File", "file"}, {"@Resource.Folder", "folder"}, {"@Resource.Root", "space"}} {
+			if slices.ContainsFunc(d.RolePermissions, func(p libregraph.UnifiedRolePermission) bool {
+				return strings.Contains(p.GetCondition(), kind.cond)
+			}) {
+				r.On = append(r.On, kind.on)
 			}
 		}
 

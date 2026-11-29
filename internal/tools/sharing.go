@@ -210,7 +210,7 @@ func (t *tools) listShareRoles(ctx context.Context, req *mcp.CallToolRequest, _ 
 	var b strings.Builder
 
 	for _, r := range all {
-		fmt.Fprintf(&b, "%s, for a %s: %s (id %s)\n", r.Name, r.On, r.Description, r.ID)
+		fmt.Fprintf(&b, "%s, for a %s: %s (id %s)\n", r.Name, strings.Join(r.On, " or "), r.Description, r.ID)
 	}
 
 	return text(b.String()), roles{Roles: all}, nil

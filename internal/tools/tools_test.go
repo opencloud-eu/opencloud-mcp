@@ -655,6 +655,10 @@ func TestAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		{"find_users", map[string]any{"query": "bob"}, "Bob Example (user bob, id user-bob)\n"},
 		{"find_groups", map[string]any{"query": "supp"}, "Support (group, id group-Support)\n"},
 		{"list_permissions", map[string]any{"space": "Docs", "path": "guides/install.md"}, "It is shared with nobody and has no links.\nroles to share with: Can view, Can edit\n"},
+		{"list_share_roles", map[string]any{}, "Can view, for a file or folder: Can view a file or folder (id view)\n" +
+			"Can edit, for a file: Can edit a file (id edit-file)\nCan edit, for a folder: Can edit a folder (id edit-folder)\n" +
+			"Can view, for a space: Can view a root (id view-space)\nCan edit, for a space: Can edit a root (id edit-space)\n" +
+			"Can manage, for a space: Can manage a root (id manage-space)\n"},
 	} {
 		if out, isErr := call(t, alice, c.tool, c.args); isErr || out != c.want {
 			t.Errorf("%s: %q", c.tool, out)
