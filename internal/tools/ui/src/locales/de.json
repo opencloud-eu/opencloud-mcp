@@ -24,6 +24,7 @@
   "browser": {
     "spaces": "Spaces",
     "noApp": "OpenCloud hat keine App zum Öffnen geliefert.",
+    "back": "Zurück zum Anfang",
     "newFolder": "Neuer Ordner",
     "emptyTrash": "Papierkorb leeren",
     "title": {

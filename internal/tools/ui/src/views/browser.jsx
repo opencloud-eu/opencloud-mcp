@@ -8,7 +8,7 @@
 // read as the server's resource, which LibreChat relays without asking as it does for a tool
 import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ExternalLinkIcon, FolderPlusIcon, Trash2Icon } from "lucide-react";
+import { ExternalLinkIcon, FolderPlusIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -236,6 +236,13 @@ export function BrowserView({ app, can, result, content, error }) {
   // the picture comes beside the host's result, a document a click opened has none
   const picture = page === "read" && shown === result && shown.pictured && content.find((c) => c.type === "image");
   const openLink = page === "read" && nav.link(shown.link);
+  // the host's result is still here, so going back calls nothing, which works in any host and
+  // after a call it did not run; after a change the result is as it was before it
+  const back = opened && (() => {
+    setOpened(null);
+    setFailed("");
+    setNote("");
+  });
 
   return (
     <ViewFrame ready={!!shown} error={error} waiting={t("common.waiting")}>
@@ -282,6 +289,19 @@ export function BrowserView({ app, can, result, content, error }) {
                 {t("browser.emptyTrash")}
               </Button>
             )}
+            {/* always last and there, so it stays in one place, away from the breadcrumb; it opens
+                nothing at the start */}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              disabled={!back}
+              onClick={back || undefined}
+              aria-label={t("browser.back")}
+              title={t("browser.back")}
+            >
+              <Undo2Icon />
+            </Button>
           </div>
         </CardHeader>
 

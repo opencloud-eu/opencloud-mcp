@@ -159,6 +159,18 @@ describe("the browser", () => {
     await waitFor(() => expect(document.body.style.minHeight).toBe(""));
   });
 
+  test("goes back to the host's result without a call", async () => {
+    const app = show("read_file");
+    const back = { name: i18n.t("browser.back") };
+    expect(screen.getByRole("button", back).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: results.read_file.structuredContent.space.name }));
+    await screen.findByText("guides");
+    fireEvent.click(screen.getByRole("button", back));
+    expect(screen.queryByText("guides")).toBeNull();
+    expect(screen.getByRole("button", back).disabled).toBe(true);
+    expect(app.callServerTool).toHaveBeenCalledTimes(1);
+  });
+
   // a host's answer to a call the user cancelled
   test("keeps its page and says only that when the host does not run a call", async () => {
     const app = host();
