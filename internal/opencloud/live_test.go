@@ -117,7 +117,14 @@ func TestLiveAFileIsWrittenReadAndSearchedInThePersonalSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if b, err := c.Read(t.Context(), personal, p); err != nil || string(b) != text {
+	// OpenCloud gives a file out only once its postprocessing after the upload ends
+	b, err := c.Read(t.Context(), personal, p)
+	for deadline := time.Now().Add(30 * time.Second); errors.Is(err, ErrProcessing) && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		b, err = c.Read(t.Context(), personal, p)
+	}
+
+	if err != nil || string(b) != text {
 		t.Errorf("read %q %v", b, err)
 	}
 
@@ -1110,6 +1117,20 @@ func TestLiveADocumentIsMadeAndOpened(t *testing.T) {
 	link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", apps[i].Name)
 	if err != nil || !strings.HasPrefix(link, c.base) || !strings.Contains(link, "app="+apps[i].Name) {
 		t.Errorf("the link %q %v", link, err)
+	}
+
+	if link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", strings.ToLower(apps[i].Name)); err != nil || !strings.Contains(link, "app="+apps[i].Name) {
+		t.Errorf("the app's name in lower case: %q %v", link, err)
+	}
+
+	if apps[i].Name == "CollaboraOnline" {
+		if link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", "Collabora"); err != nil || !strings.Contains(link, "app=CollaboraOnline") {
+			t.Errorf("the start of the app's name: %q %v", link, err)
+		}
+	}
+
+	if _, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", "no such app"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), apps[i].Name) {
+		t.Errorf("an app OpenCloud does not know: %v", err)
 	}
 
 	if _, err := c.OpenInApp(t.Context(), personal, dir, ""); !errors.Is(err, ErrNotAFile) {

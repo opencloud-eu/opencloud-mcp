@@ -17,14 +17,22 @@ Every password is `demo`. Plain HTTP with public secrets: local use only.
 
 Things to ask as alice, each on the seed below:
 
-- "What is on my to-do list, and what did the last team meeting decide?"
+- "I'm back from holiday. Show me my to-do list."
 - "Show me my spaces." Then click through Marketing to `campaigns/spring-2026/brief.md` in the
   view, without the model.
-- "How much does the company pay for a hotel, and by when do I hand in the receipt?"
-- "Which receipts did I file this year?"
-- "What changed in the release checklist of Engineering?"
+- "Do I have any notifications, and what did others share with me?" bob's handover.
+- "What are my favorites?"
+- "Who did what in my folder trip-lisbon lately?"
+- "Which receipts did I file this year?" Then "Which tags are there?"
+- "Read me just the section on what we pay back from the expenses guide in the Handbook."
+- "Show me the hero image of the spring campaign in Marketing."
+- "What changed in the release checklist of Engineering?" Then "Restore the first version."
 - "I deleted a draft a while ago, bring it back."
-- "Share `trip-lisbon/plan.md` with carol, read only."
+- "Create a packing list for the workshop in my folder trip-lisbon and tag it lisbon." Then
+  "Share the packing list with carol, read only."
+- "Create a project space "Lisbon Workshop" with 5 GB and let bob edit it." Then "Create a
+  document "Workshop agenda" in the space Lisbon Workshop and open it in Collabora."
+- "I need the 2025 archive again, enable it."
 - "Delete the January hosting invoice." alice only views Finance, so OpenCloud refuses.
 
 `mise run demo:reset` brings back what these changed.
@@ -90,7 +98,8 @@ OpenCloud sets a person's groups to the `groups` claim at every sign-in by OpenI
 group only the seed knows loses its members, and the server asks for the scope `groups` with
 `OPENCLOUD_MCP_OIDC_SCOPES` ([Sign-in](sign-in.md#scopes)). alice's personal space has
 notes, a to-do list, `trip-lisbon/` shared with bob, `old-draft.md` in the trash, and her
-favorites `todo.md` and Handbook's `guides/onboarding.md`. A space that is there already is left
+favorites `todo.md` and Handbook's `guides/onboarding.md`; bob shares his `support-handover.md`
+with her, which she finds in her notifications. A space that is there already is left
 as it is; `mise run demo:reset` starts the seed over, and is needed for new users and groups, as
 Rauthy takes them only on its first start.
 

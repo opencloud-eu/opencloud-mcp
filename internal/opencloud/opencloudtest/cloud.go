@@ -61,6 +61,9 @@ type Cloud struct {
 	// activities by the id of the item, oldest first
 	activities map[string][]activity
 	notices    []notice
+	// processing are the ids of the files whose postprocessing runs, which OpenCloud gives out
+	// only afterwards
+	processing map[string]bool
 
 	// Wrong counts the requests signed in otherwise or not at all.
 	Wrong atomic.Int64
@@ -82,7 +85,7 @@ type space struct {
 
 // New is a cloud of no spaces with the account user and its app token.
 func New(user, token string) *Cloud {
-	return &Cloud{tokens: map[string]string{user: token}, first: user, listed: map[string]int{}, favorites: map[string]bool{}, versions: map[string][]version{}, groups: map[string][]string{}, tags: map[string][]string{}, activities: map[string][]activity{}}
+	return &Cloud{tokens: map[string]string{user: token}, first: user, listed: map[string]int{}, favorites: map[string]bool{}, versions: map[string][]version{}, groups: map[string][]string{}, tags: map[string][]string{}, activities: map[string][]activity{}, processing: map[string]bool{}}
 }
 
 // Account adds the account user with its app token.
@@ -148,6 +151,15 @@ func (c *Cloud) Put(id, p, text string) error {
 	}
 
 	return fmt.Errorf("no space %s", id)
+}
+
+// Processing sets whether the postprocessing of the file p of the space id runs, as after an
+// upload: a GET or HEAD of it is a 425 until it ends.
+func (c *Cloud) Processing(id, p string, on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.processing[fileID(id, path.Clean("/"+p))] = on
 }
 
 // Searches are the patterns of every search so far, in order.
@@ -254,11 +266,7 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case methodPropfind:
 			c.propfind(w, r, s, p)
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			if r.URL.Query().Get("preview") == "1" {
-				c.preview(w, r, s, p)
-			} else {
-				s.dav.ServeHTTP(w, r)
-			}
+			c.get(w, r, s, p)
 		case methodCopy:
 			// golang.org/x/net/webdav copies within its own prefix only
 			if to, q, ok := elsewhere(mine, s, r.Header.Get("Destination")); ok {
@@ -287,6 +295,23 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// get answers a GET, HEAD or OPTIONS of p: its preview, a 425 while its postprocessing runs, or
+// the space's WebDAV.
+func (c *Cloud) get(w http.ResponseWriter, r *http.Request, s *space, p string) {
+	c.mu.Lock()
+	busy := c.processing[fileID(s.id, p)]
+	c.mu.Unlock()
+
+	switch {
+	case r.URL.Query().Get("preview") == "1":
+		c.preview(w, r, s, p)
+	case busy && r.Method != http.MethodOptions:
+		w.WriteHeader(http.StatusTooEarly)
+	default:
+		s.dav.ServeHTTP(w, r)
+	}
 }
 
 // change lets the space's WebDAV change p, moving the etags of p and of a destination; a

@@ -284,6 +284,16 @@ func TestTheSpacesAndAFolderAreListed(t *testing.T) {
 	}
 }
 
+func TestAFileStillProcessedIsSaidSo(t *testing.T) {
+	cs, fake := connect(t)
+
+	fake.Processing("storage$docs", "guides/install.md", true)
+
+	if out, isErr := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "guides/install.md"}); !isErr || !strings.Contains(out, "after its upload; try again in a moment") {
+		t.Errorf("read %q", out)
+	}
+}
+
 func TestAFileAndASectionAreRead(t *testing.T) {
 	cs, _ := connect(t)
 
@@ -1538,6 +1548,8 @@ func TestTheActivitiesNotificationsAndApps(t *testing.T) {
 		{alice, "list_apps", map[string]any{}, "CollaboraOnline: Open office documents with Collabora; opens odt, docx; makes new odt\n"},
 		{alice, "create_document", map[string]any{"space": "Docs", "path": "reports/q4.odt"}, "Made the document reports/q4.odt in Docs; open_in_app gives the link to edit it."},
 		{alice, "open_in_app", map[string]any{"space": "Docs", "path": "reports/q4.odt"}, "reports/q4.odt in Docs opens at https://cloud.example.com/external?app=CollaboraOnline&fileId=storage%24docs%21"},
+		{alice, "open_in_app", map[string]any{"space": "Docs", "path": "reports/q4.odt", "app": "collaboraonline"}, "reports/q4.odt in Docs opens at https://cloud.example.com/external?app=CollaboraOnline&"},
+		{alice, "open_in_app", map[string]any{"space": "Docs", "path": "reports/q4.odt", "app": "Collabora"}, "reports/q4.odt in Docs opens at https://cloud.example.com/external?app=CollaboraOnline&"},
 	}
 
 	for _, s := range steps {
@@ -1561,6 +1573,7 @@ func TestTheActivitiesNotificationsAndApps(t *testing.T) {
 		{"create_document", map[string]any{"space": "Docs", "path": "reports/q4.odt"}, "the file already exists"},
 		{"create_document", map[string]any{"space": "Docs", "path": "reports/q4.docx"}, `no app makes documents of the type "docx"; these it makes: odt`},
 		{"open_in_app", map[string]any{"space": "Docs", "path": "reports"}, "an app opens a file"},
+		{"open_in_app", map[string]any{"space": "Docs", "path": "reports/q4.odt", "app": "Word"}, `there is no app "Word"; there are CollaboraOnline`},
 		{"list_activities", map[string]any{"space": "Docs", "limit": 500}, "a limit is 1 to 100"},
 		{"dismiss_notifications", map[string]any{"ids": []string{" "}}, "no notification is given"},
 	} {

@@ -21,8 +21,9 @@ versions and previews.
 
 The errors say what went wrong in a sentence a model can pass on: the token was refused, there is
 no such space, the file is not in the space, the path leads outside the space (`../` is refused,
-never folded back in), the path is taken and nothing is to be overwritten, or the user may not do
-it there, like a viewer writing.
+never folded back in), the path is taken and nothing is to be overwritten, the user may not do
+it there, like a viewer writing, or OpenCloud still processes a file just uploaded, as it scans it
+or extracts its text, and gives it out a moment later.
 
 ## Spaces
 

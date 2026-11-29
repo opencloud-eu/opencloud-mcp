@@ -187,6 +187,19 @@ if space "Archive 2025" archive-2025 "Last year's reports"; then
   api -o /dev/null -X DELETE "$cloud/graph/v1.0/drives/$drive"
 fi
 
+# bob's own: a handover he shares with alice, which she finds among what others share with her
+# and in her notifications
+bob_token=$(token_of bob)
+as_bob() { curl -fsS -u "bob:$bob_token" "$@"; }
+bob_personal=$(as_bob "$cloud/graph/v1.0/me/drive" | field id)
+if [ -z "$(fileid as_bob "$bob_personal" support-handover.md 2>/dev/null)" ]; then
+  upload as_bob "$bob_personal" "$seed/bob"
+  as_bob -o /dev/null -H 'Content-Type: application/json' \
+    "$cloud/graph/v1beta1/drives/$bob_personal/items/$(fileid as_bob "$bob_personal" support-handover.md)/invite" \
+    --data "{\"recipients\":[{\"objectId\":\"$alice\",\"@libre.graph.recipient.type\":\"user\"}],\"roles\":[\"$viewer\"]}"
+  echo "seed: bob's files are made"
+fi
+
 # alice's own: her files, one shared with bob, one in her trash, and favorites
 alice_token=$(token_of alice)
 as_alice() { curl -fsS -u "alice:$alice_token" "$@"; }

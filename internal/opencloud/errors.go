@@ -28,6 +28,9 @@ var (
 	ErrOutsideSpace = errors.New("path outside the space")
 	// ErrTooLarge is a file past what a read takes.
 	ErrTooLarge = errors.New("file too large")
+	// ErrProcessing is a file OpenCloud still processes after its upload, like scanning it or
+	// extracting its text, and gives out only afterwards.
+	ErrProcessing = errors.New("still processing")
 	// ErrBadQuery is a search query OpenCloud's search refuses.
 	ErrBadQuery = errors.New("query refused")
 	// ErrForeignOrigin is a request to anywhere but the configured OpenCloud.

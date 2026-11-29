@@ -314,6 +314,9 @@ func (c *Client) explain(err error, sp Space, p string) error {
 		return fail(ErrNotFound, "%q is not in the space %s", p, sp.Name)
 	case status.Status == http.StatusUnauthorized:
 		return c.refused()
+	case status.Status == http.StatusTooEarly:
+		// OpenCloud answers 425 with no body while the file's postprocessing runs after its upload
+		return fail(ErrProcessing, "OpenCloud is still processing %q in the space %s after its upload; try again in a moment", p, sp.Name)
 	case errors.Is(err, ErrForeignOrigin):
 		return err
 	}
