@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v0.2.1) - 2026-11-29
+
+### ❤️ Thanks to all contributors! ❤️
+
+@Marceltov
+
+
+
 ## [0.2.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v0.2.0) - 2026-11-09
 
 ### ❤️ Thanks to all contributors! ❤️
