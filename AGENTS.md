@@ -72,7 +72,8 @@ reaches main through a tested PR. The PR title and its `Type:*` label are the ch
   vite-plugin-singlefile into `ui/dist/<name>.html`, which `go:embed` takes. The build is
   gitignored, so every Go task depends on `ui`.
 - `src/shared` holds what views share and is no view: `useView` (host, result, theme, font),
-  `ViewFrame` (waiting and error), `Nothing` (an empty list), `Text` (a document, markdown or not),
+  `useCall` (a tool call, failed or not run), `ViewHeader` (title, actions, back and refresh in one
+  place), `ViewFrame` (waiting and error), `Nothing` (an empty list), `Text` (a document, markdown or not),
   `space.js`, `Quota` and `SpaceImage` (a space's kind, quota and picture). A view fetches nothing,
   so a space's own image shows nothing there.
 - LibreChat asks before every tool a view calls, not before a resource it reads: what a view only

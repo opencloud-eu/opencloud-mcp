@@ -4,18 +4,19 @@
 // marked; and the people themselves, the user as get_me gives it and who find_users and find_groups
 // find, as one shares with them
 import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, LockIcon, UserSearchIcon, UsersIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { cn } from "cn";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import i18n from "@/shared/i18n";
 import { initials, itemName, itemPlace } from "@/shared/format";
 import Nothing from "@/shared/Nothing";
 import ViewFrame from "@/shared/ViewFrame";
-import { useView } from "@/shared/view";
+import ViewHeader from "@/shared/ViewHeader";
+import { againOf, useCall, useView } from "@/shared/view";
 
 const date = (iso) => (iso ? new Date(iso).toLocaleDateString(i18n.language, { dateStyle: "medium" }) : "");
 
@@ -95,6 +96,16 @@ function Link({ grant, changed }) {
   );
 }
 
+// what went wrong with a refresh, or that the host did not run it
+function Said({ failed, note }) {
+  return (
+    <>
+      {failed && <p role="alert" className="rounded-lg bg-error-container px-3 py-2 text-on-error-container">{failed}</p>}
+      {note && <p role="status" className="text-sm text-muted-foreground">{note}</p>}
+    </>
+  );
+}
+
 function Section({ title, children }) {
   return (
     <section className="grid gap-1">
@@ -104,25 +115,28 @@ function Section({ title, children }) {
   );
 }
 
-// the user as get_me gives it: login, language and groups
-function Me({ me }) {
+// the user as get_me gives it: login, language and groups; head is the header's
+function Me({ me, head, said }) {
   const { t } = useTranslation();
   const facts = [
     [t("shares.login"), me.login],
     [t("shares.language"), me.language],
   ].filter(([, v]) => v);
   return (
-    <Card>
-      <CardHeader className="flex items-center gap-3">
-        <Avatar size="lg">
-          <AvatarFallback>{initials(me.name)}</AvatarFallback>
-        </Avatar>
-        <div className="grid min-w-0">
-          <span className="truncate font-semibold">{me.name}</span>
-          <span className="truncate text-xs text-muted-foreground">{me.mail}</span>
+    <Card aria-busy={!!head.busy}>
+      <ViewHeader {...head}>
+        <div className="flex items-center gap-3">
+          <Avatar size="lg">
+            <AvatarFallback>{initials(me.name)}</AvatarFallback>
+          </Avatar>
+          <div className="grid min-w-0">
+            <span className="truncate font-semibold">{me.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{me.mail}</span>
+          </div>
         </div>
-      </CardHeader>
+      </ViewHeader>
       <CardContent className="grid gap-4">
+        <Said {...said} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
           {facts.map(([label, value]) => (
             <div key={label} className="contents">
@@ -144,17 +158,20 @@ function Me({ me }) {
 }
 
 // who find_users or find_groups found
-function Found({ found }) {
+function Found({ found, head, said }) {
   const { t } = useTranslation();
   return (
-    <Card>
-      <CardHeader className="grid min-w-0">
-        <span className="truncate font-semibold">{t("shares.people")}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          <Trans t={t} i18nKey="shares.matching" values={{ query: found.query }} components={code} />
-        </span>
-      </CardHeader>
-      <CardContent>
+    <Card aria-busy={!!head.busy}>
+      <ViewHeader {...head}>
+        <div className="grid min-w-0">
+          <span className="truncate font-semibold">{t("shares.people")}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            <Trans t={t} i18nKey="shares.matching" values={{ query: found.query }} components={code} />
+          </span>
+        </div>
+      </ViewHeader>
+      <CardContent className="grid gap-4">
+        <Said {...said} />
         {found.people.length ? (
           <ul className="divide-y divide-border">
             {found.people.map((p) => (
@@ -177,40 +194,78 @@ export default function Shares() {
 }
 
 // SharesView is the view of a result, apart from the host it comes through
-export function SharesView({ app, result, error }) {
+export function SharesView({ app, can, result, again, error }) {
   const { t } = useTranslation();
+  // the host's result as a refresh gave it anew
+  const [fresh, setFresh] = useState(null);
+  const { busy, failed, note, call } = useCall(app);
+
+  useEffect(() => setFresh(null), [result]);
+
+  const shown = fresh?.result ?? result;
+  // a change of a share names no read, the shares of its item or space give it anew
+  const anew =
+    (fresh ? fresh.again : again) ??
+    (shown?.space &&
+      "grants" in shown &&
+      (shown.path
+        ? { name: "list_permissions", arguments: { space: shown.space.id, path: shown.path } }
+        : { name: "list_space_members", arguments: { space: shown.space.id } }));
+  // the view opens nothing, so there is no going back
+  const head = {
+    busy: busy && t("common.waiting"),
+    refresh:
+      anew &&
+      can(anew.name) &&
+      (async () => {
+        const r = await call(anew.name, anew.arguments);
+        if (r) {
+          setFresh({ result: r.structuredContent, again: againOf(r) });
+        }
+      }),
+  };
+  const said = { failed, note };
 
   // the shares of an item carry grants, null when there are none
-  if (result && !("grants" in result)) {
-    return Array.isArray(result.people) ? <Found found={result} /> : <Me me={result} />;
+  if (shown && !("grants" in shown)) {
+    return Array.isArray(shown.people) ? (
+      <Found found={shown} head={head} said={said} />
+    ) : (
+      <Me me={shown} head={head} said={said} />
+    );
   }
 
-  const grants = result?.grants ?? [];
-  const changed = new Set(result?.changed ?? []);
+  const grants = shown?.grants ?? [];
+  const changed = new Set(shown?.changed ?? []);
   const people = grants.filter((g) => !g.link);
   const links = grants.filter((g) => g.link);
 
   return (
-    <ViewFrame ready={!!result} error={error} waiting={t("common.waiting")}>
-      {result && (
-        <Card>
-          <CardHeader className="flex items-center justify-between gap-2">
+    <ViewFrame ready={!!shown} error={error} waiting={t("common.waiting")}>
+      {shown && (
+        <Card aria-busy={!!busy}>
+          <ViewHeader
+            {...head}
+            actions={
+              shown.link && (
+                <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: shown.link })}>
+                  <ExternalLinkIcon /> {t("common.openInOpenCloud")}
+                </Button>
+              )
+            }
+          >
             <div className="grid min-w-0">
-              <span className="truncate font-semibold">{itemName(result)}</span>
-              <span className="truncate text-xs text-muted-foreground">{itemPlace(result)}</span>
+              <span className="truncate font-semibold">{itemName(shown)}</span>
+              <span className="truncate text-xs text-muted-foreground">{itemPlace(shown)}</span>
             </div>
-            {result.link && (
-              <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: result.link })}>
-                <ExternalLinkIcon /> {t("common.openInOpenCloud")}
-              </Button>
-            )}
-          </CardHeader>
+          </ViewHeader>
           <CardContent className="grid gap-4">
+            <Said {...said} />
             {!grants.length && (
-              <Nothing Icon={UsersIcon}>{result.path ? t("shares.sharedWithNobody") : t("shares.noMembers")}</Nothing>
+              <Nothing Icon={UsersIcon}>{shown.path ? t("shares.sharedWithNobody") : t("shares.noMembers")}</Nothing>
             )}
             {people.length > 0 && (
-              <Section title={result.path ? t("shares.people") : t("shares.members")}>
+              <Section title={shown.path ? t("shares.people") : t("shares.members")}>
                 {people.map((g) => (
                   <Person key={g.id} grant={g} changed={changed.has(g.id)} />
                 ))}

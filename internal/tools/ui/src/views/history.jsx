@@ -6,15 +6,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
+import { Card, CardContent } from "@/components/ui/card";
 import Activities from "@/history/Activities";
 import Changes from "@/history/Changes";
 import Notifications from "@/history/Notifications";
 import Versions from "@/history/Versions";
 import { itemName, itemPlace } from "@/shared/format";
 import ViewFrame from "@/shared/ViewFrame";
-import { notRun, useView } from "@/shared/view";
+import ViewHeader from "@/shared/ViewHeader";
+import { useCall, useView } from "@/shared/view";
 
 // which tool's result it is, by what it holds, and the word of its title
 const pages = [
@@ -31,19 +31,22 @@ export default function History() {
 }
 
 // HistoryView is the view of a result, apart from the host it comes through
-export function HistoryView({ app, can, result, error }) {
+export function HistoryView({ app, can, result, again, error }) {
   const { t } = useTranslation();
   // the notifications left after a dismissal in place, over the host's result
   const [opened, setOpened] = useState(null);
-  const [failed, setFailed] = useState("");
-  // a call the host did not run, which leaves the page as it was
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  // the host's result as a refresh gave it anew
+  const [fresh, setFresh] = useState(null);
+  const { busy, failed, note, clear, call } = useCall(app);
 
-  // a new result of the host replaces whatever was changed in place
-  useEffect(() => setOpened(null), [result]);
+  // a new result of the host replaces whatever was changed or refreshed in place
+  useEffect(() => {
+    setOpened(null);
+    setFresh(null);
+  }, [result]);
 
-  const shown = opened ?? result;
+  const start = fresh ?? result;
+  const shown = opened ?? start;
   const page = shown && pageOf(shown);
   const [, word, Page] = page ?? [];
   const title = word && t(`history.${word}`);
@@ -52,32 +55,51 @@ export function HistoryView({ app, can, result, error }) {
 
   // the host asks the user before dismiss_notifications, as it changes something
   const dismiss = async (id) => {
-    setFailed("");
-    setNote("");
-    setBusy(true);
-    try {
-      const r = await app.callServerTool({ name: "dismiss_notifications", arguments: { ids: [id] } });
-      if (notRun(r)) {
-        setNote(t("common.notRun"));
-        return;
-      }
-      if (r.isError || !r.structuredContent) {
-        setFailed(r.content?.find((c) => c.type === "text")?.text ?? t("common.nothing"));
-        return;
-      }
+    const r = await call("dismiss_notifications", { ids: [id] });
+    if (r) {
       setOpened(r.structuredContent);
-    } catch (e) {
-      setFailed(t("common.unreachable", { reason: e.message }));
-    } finally {
-      setBusy(false);
     }
   };
+
+  // the host's result is still here, so going back calls nothing
+  const back =
+    opened &&
+    (() => {
+      setOpened(null);
+      clear();
+    });
+  // every tool of the view reads but the dismissal, whose notifications list_notifications gives
+  // anew, so a refresh gives the host's result anew and leaves what was changed in place
+  const refresh =
+    again &&
+    can(again.name) &&
+    (async () => {
+      const r = await call(again.name, again.arguments);
+      if (r) {
+        setOpened(null);
+        setFresh(r.structuredContent);
+      }
+    });
 
   return (
     <ViewFrame ready={!!shown} error={error} waiting={t("common.waiting")}>
       {page && (
         <Card aria-busy={busy}>
-          <CardHeader className="flex items-center justify-between gap-2">
+          <ViewHeader
+            busy={busy && t("common.waiting")}
+            back={back}
+            refresh={refresh}
+            actions={
+              <>
+                {shown.space && <Badge variant="secondary">{title}</Badge>}
+                {link && (
+                  <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: link })}>
+                    <ExternalLinkIcon /> {t("common.openInOpenCloud")}
+                  </Button>
+                )}
+              </>
+            }
+          >
             {shown.space ? (
               <div className="grid min-w-0">
                 <span className="truncate font-semibold">{itemName(shown)}</span>
@@ -86,16 +108,7 @@ export function HistoryView({ app, can, result, error }) {
             ) : (
               <span className="font-semibold">{title}</span>
             )}
-            <div className="flex shrink-0 items-center gap-2">
-              {busy && <Spinner aria-label={t("history.dismissing")} className="text-muted-foreground" />}
-              {shown.space && <Badge variant="secondary">{title}</Badge>}
-              {link && (
-                <Button variant="ghost" size="sm" onClick={() => app.openLink({ url: link })}>
-                  <ExternalLinkIcon /> {t("common.openInOpenCloud")}
-                </Button>
-              )}
-            </div>
-          </CardHeader>
+          </ViewHeader>
           <CardContent className="grid gap-3">
             {failed && (
               <p role="alert" className="rounded-lg bg-error-container px-3 py-2 text-on-error-container">

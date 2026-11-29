@@ -2,6 +2,8 @@
   "common": {
     "nothing": "OpenCloud hat nichts zum Anzeigen geliefert.",
     "noHost": "Die Ansicht hat ihren Host nicht erreicht: {{reason}}",
+    "back": "Zurück zum Anfang",
+    "refresh": "Aktualisieren",
     "notRun": "Nicht ausgeführt.",
     "unreachable": "OpenCloud war nicht erreichbar: {{reason}}",
     "waiting": "Warte auf OpenCloud...",
@@ -24,7 +26,6 @@
   "browser": {
     "spaces": "Spaces",
     "noApp": "OpenCloud hat keine App zum Öffnen geliefert.",
-    "back": "Zurück zum Anfang",
     "newFolder": "Neuer Ordner",
     "emptyTrash": "Papierkorb leeren",
     "title": {
@@ -158,7 +159,6 @@
     "version": "Version",
     "activity": "Aktivität",
     "notifications": "Benachrichtigungen",
-    "dismissing": "Wird verworfen...",
     "nothingHappened": "Damit ist noch nichts passiert.",
     "unchanged_one": "{{count}} unveränderte Zeile",
     "unchanged_other": "{{count}} unveränderte Zeilen",

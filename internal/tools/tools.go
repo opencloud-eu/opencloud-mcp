@@ -4,6 +4,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -80,7 +81,7 @@ var Toolsets = func() []string {
 func New(opts Options) *mcp.Server {
 	on := func(set string) bool { return len(opts.Toolsets) == 0 || slices.Contains(opts.Toolsets, set) }
 	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, cloud: opts.Cloud,
-		searches: on("search"), views: map[string]bool{}}
+		searches: on("search"), views: map[string]bool{}, reads: map[string]bool{}}
 	for _, v := range allViews {
 		t.views[v.URI] = opts.Views == nil || slices.Contains(opts.Views, v.Name)
 	}
@@ -155,11 +156,20 @@ func add[In, Out any](t *tools, s *mcp.Server, tool *mcp.Tool, h mcp.ToolHandler
 
 	mcp.AddTool(s, tool, h)
 	t.names = append(t.names, tool.Name)
+
+	if tool.Annotations != nil && tool.Annotations.ReadOnlyHint {
+		t.reads[tool.Name] = true
+	}
 }
 
 // toolsKey names, in the _meta of every tool result, the tools the server offers: a view cannot
 // list them itself, and leaves out what --read-only or --toolsets left out
 const toolsKey = "opencloud.eu/tools"
+
+// againKey names, in the _meta of a result of a tool that only reads, the call that gave it: a
+// view repeats it to show the page anew, as a host need not tell a view what called it (LibreChat
+// sends the arguments without the tool); a change it must never repeat, so a change has none
+const againKey = "opencloud.eu/again"
 
 func readOnly(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: true, OpenWorldHint: new(false)}
@@ -192,6 +202,8 @@ type tools struct {
 	searches bool
 	// names are the tools added, which every result names for a view
 	names []string
+	// reads are the tools added that only read, whose call a result names to repeat
+	reads map[string]bool
 	// views are the addresses of the views, each whether the server offers it
 	views map[string]bool
 	// viewed is whether a tool added shows its result in a view
@@ -266,6 +278,15 @@ func (t *tools) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 					out.Meta = mcp.Meta{}
 				}
 				out.Meta[toolsKey] = t.names
+
+				if r.Params != nil && t.reads[r.Params.Name] && !out.IsError {
+					args := r.Params.Arguments
+					if len(args) == 0 {
+						args = json.RawMessage("{}")
+					}
+
+					out.Meta[againKey] = map[string]any{"name": r.Params.Name, "arguments": args}
+				}
 			}
 
 			return res, err

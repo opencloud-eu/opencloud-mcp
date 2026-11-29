@@ -200,6 +200,13 @@ offers a click only where its tool is among them: under `--read-only` or `--tool
 of the left-out tools are not there. Where a host passes no `_meta`, a view offers every click its
 host allows.
 
+Every view has back and refresh as icons at the top right. Back shows the host's result again
+without a call, after clicks that moved away from it. Refresh reads the page anew: a result of a
+tool that only reads names its call in `_meta["opencloud.eu/again"]`, as a host need not tell a
+view which tool called it, and the view repeats that. A change names none and is never repeated:
+the view reads the folder, space or shares it showed instead, and where there is nothing to read,
+refresh is disabled.
+
 Which views there are is decided twice:
 
 - `--views` names the views the server offers, `browser`, `shares` and `history`, all

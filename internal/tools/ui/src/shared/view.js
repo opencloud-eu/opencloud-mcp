@@ -36,12 +36,56 @@ const offeredKey = "opencloud.eu/tools";
 // only that, the host says why if anything
 export const notRun = (r) => r.isError && !r.content?.some((c) => c.type === "text" && c.text);
 
+// the call of a tool that only reads, as the server names it with its result, to show the page anew;
+// a change has none, it is never repeated
+export const againOf = (r) => r?._meta?.["opencloud.eu/again"] ?? null;
+
+// useCall calls the server's tools through the host: call gives the result when want finds what it
+// needs in it, null otherwise, with failed saying what went wrong, nothing when the result is
+// empty, or note when the host did not run the call
+export const useCall = (app) => {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [note, setNote] = useState("");
+
+  const clear = () => {
+    setFailed("");
+    setNote("");
+  };
+
+  const call = async (name, args, want = (r) => r.structuredContent, nothing = i18n.t("common.nothing")) => {
+    clear();
+    setBusy(true);
+    try {
+      const r = await app.callServerTool({ name, arguments: args });
+      if (notRun(r)) {
+        setNote(i18n.t("common.notRun"));
+        return null;
+      }
+      if (r.isError || !want(r)) {
+        setFailed(r.content?.find((c) => c.type === "text")?.text ?? nothing);
+        return null;
+      }
+      return r;
+    } catch (e) {
+      setFailed(i18n.t("common.unreachable", { reason: e.message }));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { busy, setBusy, failed, setFailed, note, clear, call };
+};
+
 // useView connects the view name to its host: result is the tool's structuredContent once it
-// comes, content the rest of the result, like an image, error what went wrong instead; can says
-// whether the view may call a tool, as the host passes calls and the server offers it
+// comes, content the rest of the result, like an image, again the call that gives it anew, error
+// what went wrong instead; can says whether the view may call a tool, as the host passes calls
+// and the server offers it
 export const useView = (name) => {
   const [offered, setOffered] = useState(null);
   const [result, setResult] = useState(null);
+  const [again, setAgain] = useState(null);
   const [content, setContent] = useState([]);
   const [error, setError] = useState("");
 
@@ -60,6 +104,7 @@ export const useView = (name) => {
         }
         setResult(r.structuredContent);
         setContent(r.content ?? []);
+        setAgain(againOf(r));
       };
       // a change carries only what changed, the SDK merges it into the host context
       app.onhostcontextchanged = () => {
@@ -84,6 +129,7 @@ export const useView = (name) => {
     can,
     result,
     content,
+    again,
     error: error || (unreachable ? i18n.t("common.noHost", { reason: unreachable.message }) : ""),
   };
 };

@@ -58,10 +58,11 @@ const host = () => ({
   getHostCapabilities: () => ({ serverTools: {}, serverResources: {} }),
 });
 
-const show = (name, app = host()) => {
+// again is the call the server names with a read, which the results written lack
+const show = (name, app = host(), again = null) => {
   const { view, structuredContent, content = [] } = results[name];
   const View = views[view];
-  render(<View app={app} can={() => true} result={structuredContent} content={content} error="" />);
+  render(<View app={app} can={() => true} result={structuredContent} content={content} again={again} error="" />);
   return app;
 };
 
@@ -161,7 +162,7 @@ describe("the browser", () => {
 
   test("goes back to the host's result without a call", async () => {
     const app = show("read_file");
-    const back = { name: i18n.t("browser.back") };
+    const back = { name: i18n.t("common.back") };
     expect(screen.getByRole("button", back).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: results.read_file.structuredContent.space.name }));
     await screen.findByText("guides");
@@ -181,6 +182,59 @@ describe("the browser", () => {
     await screen.findByText(i18n.t("common.notRun"));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: r.space.name })).toBeTruthy();
+  });
+});
+
+describe("a refresh", () => {
+  const refresh = { name: i18n.t("common.refresh") };
+
+  test("repeats the read the server named and shows its result anew", async () => {
+    const app = host();
+    const again = { name: "list_folder", arguments: { space: "Docs", path: "guides" } };
+    app.callServerTool.mockResolvedValue({ ...results.list_spaces, _meta: { "opencloud.eu/again": { name: "list_spaces", arguments: {} } } });
+    show("list_folder", app, again);
+    fireEvent.click(screen.getByRole("button", refresh));
+    await screen.findByText(i18n.t("browser.spaces"), { selector: "[aria-current]" });
+    expect(app.callServerTool).toHaveBeenCalledWith({ name: "list_folder", arguments: again.arguments });
+    // refreshed, the host's result is the start, there is nothing to go back to
+    expect(screen.getByRole("button", { name: i18n.t("common.back") }).disabled).toBe(true);
+  });
+
+  test("reads the folder a change showed, as a change is never repeated", async () => {
+    const app = show("create_folder");
+    const folder = results.create_folder.structuredContent;
+    fireEvent.click(screen.getByRole("button", refresh));
+    await waitFor(() =>
+      expect(app.callServerTool).toHaveBeenCalledWith({
+        name: "list_folder",
+        arguments: { space: folder.space.id, path: folder.path },
+      }),
+    );
+  });
+
+  test("is disabled where nothing names a read", () => {
+    show("search");
+    expect(screen.getByRole("button", refresh).disabled).toBe(true);
+  });
+
+  test("reads the shares a change of a share showed", async () => {
+    const app = show("share_item");
+    const shares = results.share_item.structuredContent;
+    fireEvent.click(screen.getByRole("button", refresh));
+    await waitFor(() =>
+      expect(app.callServerTool).toHaveBeenCalledWith({
+        name: "list_permissions",
+        arguments: { space: shares.space.id, path: shares.path },
+      }),
+    );
+  });
+
+  test("of the history repeats the read the server named", async () => {
+    const app = show("list_versions", host(), { name: "list_versions", arguments: { space: "Docs", path: "a.md" } });
+    fireEvent.click(screen.getByRole("button", refresh));
+    await waitFor(() =>
+      expect(app.callServerTool).toHaveBeenCalledWith({ name: "list_versions", arguments: { space: "Docs", path: "a.md" } }),
+    );
   });
 });
 

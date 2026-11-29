@@ -1784,6 +1784,38 @@ func TestEveryResultNamesTheToolsAViewMayCall(t *testing.T) {
 	}
 }
 
+func TestAReadNamesItsCallAndAChangeNone(t *testing.T) {
+	alice, _ := connect(t)
+
+	for _, s := range []struct {
+		tool  string
+		args  map[string]any
+		again bool
+	}{
+		{"list_folder", map[string]any{"space": "Docs", "path": ""}, true},
+		{"list_spaces", nil, true},
+		{"create_folder", map[string]any{"space": "Docs", "path": "again"}, false},
+		{"list_folder", map[string]any{"space": "Docs", "path": "nowhere"}, false},
+	} {
+		res, err := alice.CallTool(t.Context(), &mcp.CallToolParams{Name: s.tool, Arguments: s.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		again, named := res.Meta[againKey].(map[string]any)
+		if named != s.again {
+			t.Errorf("%s %v names %v", s.tool, s.args, res.Meta[againKey])
+
+			continue
+		}
+
+		args, _ := again["arguments"].(map[string]any)
+		if named && (again["name"] != s.tool || len(args) != len(s.args) || (s.args != nil && args["space"] != s.args["space"])) {
+			t.Errorf("%s %v names %v", s.tool, s.args, again)
+		}
+	}
+}
+
 // textOnly connects a client that announces no views to New(opts).
 func textOnly(t *testing.T, opts Options) *mcp.ClientSession {
 	t.Helper()
