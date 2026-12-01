@@ -218,6 +218,9 @@ aggregations as they come in the structured content. The fields are the ones the
 `audio.*`, `photo.*`, `image.*`, `size`, `mediatype` and `name`; a field it does not know is
 refused with its name.
 
+A search that names nothing to look for is refused, unless it asks for aggregations: those are
+then over every file the user sees, like the songs per artist with `{"field": "audio.artist"}` alone.
+
 `list_favorites` is that last term alone. The report itself is `internal/kql/parity.md`, as
 OpenCloud writes it for the version in `internal/kql/version`; `mise run kql` fetches it again
 after that version moves. The server shows the model the language by the report's examples, as

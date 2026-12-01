@@ -64,14 +64,14 @@ type (
 		Offset         int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
 		SortBy         string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, like name, mtime, size, photo.takenDateTime or audio.year; by relevance when left out"`
 		Descending     bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
-		Aggregations   []aggregation `json:"aggregations,omitempty" jsonschema:"what to count or measure over everything the query matches, like the artists of the songs with the sum of their duration, the photos per month, or the sizes per type"`
+		Aggregations   []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration"`
 	}
 
 	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
 	// them: artist, then album, then the sum of the duration.
 	aggregation struct {
 		Field           string  `json:"field" jsonschema:"the field to group by or to measure, like audio.artist, audio.album, audio.genre, audio.year, photo.takenDateTime, photo.cameraModel, mediatype, size or mtime"`
-		Metric          string  `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets; audio.duration is milliseconds, size bytes"`
+		Metric          string  `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes"`
 		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out"`
 		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
 		Descending      bool    `json:"descending,omitempty" jsonschema:"the largest first"`
@@ -201,6 +201,11 @@ func (t *tools) listFavorites(ctx context.Context, req *mcp.CallToolRequest, in 
 // hits, in what order, and what to aggregate. A size left at 0 is otherwise.
 func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string, f kql.Filter, page opencloud.Query, otherwise int) (*mcp.CallToolResult, found, error) {
 	q, err := f.KQL()
+	if errors.Is(err, kql.ErrNothing) && len(page.Aggregations) > 0 {
+		// only aggregations asked for: they are over everything the user sees
+		q, err = `name:"*"`, nil
+	}
+
 	if err != nil {
 		return nil, found{}, err
 	}
