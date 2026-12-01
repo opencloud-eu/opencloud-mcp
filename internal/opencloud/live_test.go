@@ -142,7 +142,7 @@ func TestLiveAFileIsWrittenReadAndSearchedInThePersonalSpace(t *testing.T) {
 	}
 
 	// the index is filled in the background, so only the search's answer is checked, not its hits
-	if _, err := c.Search(t.Context(), &personal, `name:"*opencloud-mcp*"`, 5); err != nil {
+	if _, err := c.Search(t.Context(), &personal, Query{KQL: `name:"*opencloud-mcp*"`, Size: 5}); err != nil {
 		t.Errorf("search: %v", err)
 	}
 
@@ -225,7 +225,8 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		hits, err := c.Search(t.Context(), &personal, q, 50)
+		res, err := c.Search(t.Context(), &personal, Query{KQL: q, Size: 50})
+		hits := res.Hits
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
@@ -254,7 +255,8 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		t.Fatalf("budget.txt is not found: %v", budget)
 	}
 
-	hits, err := c.Search(t.Context(), &personal, fmt.Sprintf(`path:"./%s/budget.txt"`, dir), 1)
+	res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`path:"./%s/budget.txt"`, dir), Size: 1})
+	hits := res.Hits
 	if err != nil || len(hits) != 1 || hits[0].ID == "" {
 		t.Fatalf("budget.txt's id %+v %v", hits, err)
 	}
@@ -335,11 +337,12 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		}
 	}
 
-	if _, err := c.Search(t.Context(), &personal, "(mediatype:document", 1); !errors.Is(err, ErrBadQuery) || !strings.Contains(err.Error(), "invalid query syntax") {
+	if _, err := c.Search(t.Context(), &personal, Query{KQL: "(mediatype:document", Size: 1}); !errors.Is(err, ErrBadQuery) || !strings.Contains(err.Error(), "invalid query syntax") {
 		t.Errorf("a broken query: %v", err)
 	}
 
-	everywhere, err := c.Search(t.Context(), nil, fmt.Sprintf(`tag:("%s")`, tag), 5)
+	res, err = c.Search(t.Context(), nil, Query{KQL: fmt.Sprintf(`tag:("%s")`, tag), Size: 5})
+	everywhere := res.Hits
 	if err != nil || len(everywhere) != 1 || everywhere[0].Space != personal.ID || !slices.Contains(everywhere[0].Tags, tag) {
 		t.Errorf("in every space %+v %v", everywhere, err)
 	}
@@ -1108,7 +1111,8 @@ func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 	deadline := time.Now().Add(60 * time.Second)
 
 	for {
-		hits, err := c.Search(t.Context(), &personal, fmt.Sprintf(`content:%q`, word), 5)
+		res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`content:%q`, word), Size: 5})
+		hits := res.Hits
 		if err != nil {
 			t.Fatal(err)
 		}

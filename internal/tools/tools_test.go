@@ -268,6 +268,28 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 	}
 }
 
+func TestTheAggregationsAreOutlined(t *testing.T) {
+	cs, _ := connect(t)
+
+	out, isErr := call(t, cs, "search", map[string]any{
+		"space": "Docs", "query": "restore",
+		"aggregations": []map[string]any{{"field": "name", "sortBy": "keyAsString", "subAggregations": []map[string]any{{"field": "size", "metric": "sum"}}}},
+	})
+	if isErr || !strings.HasPrefix(out, "1 matches in all.\nname:\n  restore.md: 1\n    sum of size: ") {
+		t.Errorf("aggregations %q", out)
+	}
+
+	// with aggregations and no limit the hits stay out
+	if strings.Contains(out, "Docs: restore.md") {
+		t.Errorf("hits besides the aggregations %q", out)
+	}
+
+	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "limit": 5, "sortBy": "name", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
+	if isErr || !strings.HasPrefix(out, "restore.md") || !strings.Contains(out, "\nsum of size: ") {
+		t.Errorf("hits and aggregations %q", out)
+	}
+}
+
 func TestTheFiltersBecomeOneQuery(t *testing.T) {
 	cs, fake := connect(t)
 

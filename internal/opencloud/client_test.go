@@ -114,7 +114,7 @@ func TestARefusedTokenIsSaid(t *testing.T) {
 		t.Errorf("read: %v", err)
 	}
 
-	if _, err := c.Search(t.Context(), &sp, `name:"*restore*"`, 5); !errors.Is(err, ErrRefused) {
+	if _, err := c.Search(t.Context(), &sp, Query{KQL: `name:"*restore*"`, Size: 5}); !errors.Is(err, ErrRefused) {
 		t.Errorf("search: %v", err)
 	}
 }
@@ -175,7 +175,8 @@ func TestAFileIsWrittenListedReadAndFound(t *testing.T) {
 		t.Errorf("read %q %v", b, err)
 	}
 
-	hits, err := c.Search(t.Context(), &sp, `(name:"*restore*" OR content:"restore")`, 10)
+	res, err := c.Search(t.Context(), &sp, Query{KQL: `(name:"*restore*" OR content:"restore")`, Size: 10})
+	hits := res.Hits
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,8 @@ func TestASearchWithoutASpaceLooksInAllOfThem(t *testing.T) {
 	_, url := cloud(t)
 	c := client(t, url, token)
 
-	hits, err := c.Search(t.Context(), nil, `(name:"*o*" OR content:"own note")`, 10)
+	res, err := c.Search(t.Context(), nil, Query{KQL: `(name:"*o*" OR content:"own note")`, Size: 10})
+	hits := res.Hits
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,12 +220,12 @@ func TestARefusedQueryIsSaidWithOpenCloudsReason(t *testing.T) {
 	c := client(t, url, token)
 	sp := Space{ID: driveID, Name: "Docs"}
 
-	_, err := c.Search(t.Context(), &sp, `(mediatype:document`, 10)
+	_, err := c.Search(t.Context(), &sp, Query{KQL: `(mediatype:document`, Size: 10})
 	if !errors.Is(err, ErrBadQuery) || err.Error() != "OpenCloud refused the query (mediatype:document: invalid query syntax at 1:20" {
 		t.Errorf("refused: %v", err)
 	}
 
-	if _, err := c.Search(t.Context(), nil, " ", 10); !errors.Is(err, ErrBadQuery) {
+	if _, err := c.Search(t.Context(), nil, Query{KQL: " ", Size: 10}); !errors.Is(err, ErrBadQuery) {
 		t.Errorf("empty: %v", err)
 	}
 }
@@ -241,7 +243,8 @@ func TestAFavoriteIsMarkedFoundAndUnmarkedTwiceOver(t *testing.T) {
 		}
 	}
 
-	hits, err := c.Search(t.Context(), nil, "is:favorite", 10)
+	res, err := c.Search(t.Context(), nil, Query{KQL: "is:favorite", Size: 10})
+	hits := res.Hits
 	if err != nil || len(hits) != 1 || hits[0].Path != "guides/install.md" || !hits[0].Favorite || !fake.Favorite(driveID, "guides/install.md") {
 		t.Errorf("the favorites %+v %v", hits, err)
 	}
@@ -274,23 +277,6 @@ func TestAFavoriteIsMarkedFoundAndUnmarkedTwiceOver(t *testing.T) {
 	}
 }
 
-func TestASearchResultOfAnotherSpaceIsDropped(t *testing.T) {
-	for href, want := range map[string]string{
-		"/dav/spaces/" + driveID + "/guides/install.md":                    "guides/install.md",
-		"/remote.php/dav/spaces/" + driveID + "/a%20b.md":                  "a b.md",
-		"/dav/spaces/" + strings.ReplaceAll(driveID, "$", "%24") + "/x.md": "x.md",
-		"/dav/spaces/" + driveID + "!node/y.md":                            "y.md",
-		"/dav/spaces/other$space/z.md":                                     "",
-		"/dav/spaces/" + driveID:                                           "",
-		"/dav/spaces/" + driveID + "/../other/z.md":                        "",
-	} {
-		got, ok := inSpace(href, driveID)
-		if got != want || ok != (want != "") {
-			t.Errorf("%s: %q %v", href, got, ok)
-		}
-	}
-}
-
 func TestNoRequestLeavesTheConfiguredOpenCloud(t *testing.T) {
 	var elsewhere atomic.Int64
 
@@ -316,7 +302,7 @@ func TestNoRequestLeavesTheConfiguredOpenCloud(t *testing.T) {
 		t.Errorf("read: %v", err)
 	}
 
-	if _, err := c.Search(t.Context(), &sp, "a", 1); !errors.Is(err, ErrForeignOrigin) {
+	if _, err := c.Search(t.Context(), &sp, Query{KQL: "a", Size: 1}); !errors.Is(err, ErrForeignOrigin) {
 		t.Errorf("search: %v", err)
 	}
 

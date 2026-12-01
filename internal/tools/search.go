@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,25 +39,72 @@ func (t *tools) searchTools(s *mcp.Server) {
 		Description: "Search with OpenCloud's own search, in one space or in all of them: by words in the name or, where " +
 			"the instance extracts it, the text; and by folder, tags, type, modification, size and favorites. " +
 			"kql takes a query of OpenCloud's query language, like " + `tag:("invoice") AND NOT mediatype:pdf` + "; " +
-			language.URI + " shows it by example. Gives each file's space and path, to read with read_file.",
+			language.URI + " shows it by example. Gives each file's space and path, to read with read_file, with the " +
+			"audio, photo, image and location facets OpenCloud extracted. sortBy orders the hits by a field; " +
+			"aggregations count or measure over everything the query matches, like the songs per artist with the " +
+			"sum of their duration, or the photos per month by ranges of photo.takenDateTime.",
 		Annotations: readOnly("Search"),
 	}, t.search)
 }
 
 type (
 	query struct {
-		Space          string   `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
-		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
-		KQL            string   `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
-		Folder         string   `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
-		Tags           []string `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`
-		Type           string   `json:"type,omitempty" jsonschema:"file, folder, document, spreadsheet, presentation, pdf, image, video, audio, archive, or a MIME type like text/markdown"`
-		ModifiedAfter  string   `json:"modifiedAfter,omitempty" jsonschema:"only what changed after this, as 2026-01-31 or 2026-01-31T12:00:00Z; a date is midnight UTC"`
-		ModifiedBefore string   `json:"modifiedBefore,omitempty" jsonschema:"only what changed before this, as 2026-01-31 or 2026-01-31T12:00:00Z"`
-		LargerThan     int64    `json:"largerThan,omitempty" jsonschema:"only what is larger than this many bytes"`
-		SmallerThan    int64    `json:"smallerThan,omitempty" jsonschema:"only what is smaller than this many bytes"`
-		Favorites      bool     `json:"favorites,omitempty" jsonschema:"only the user's favorites"`
-		Limit          int      `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out"`
+		Space          string        `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
+		Query          string        `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
+		KQL            string        `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
+		Folder         string        `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
+		Tags           []string      `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`
+		Type           string        `json:"type,omitempty" jsonschema:"file, folder, document, spreadsheet, presentation, pdf, image, video, audio, archive, or a MIME type like text/markdown"`
+		ModifiedAfter  string        `json:"modifiedAfter,omitempty" jsonschema:"only what changed after this, as 2026-01-31 or 2026-01-31T12:00:00Z; a date is midnight UTC"`
+		ModifiedBefore string        `json:"modifiedBefore,omitempty" jsonschema:"only what changed before this, as 2026-01-31 or 2026-01-31T12:00:00Z"`
+		LargerThan     int64         `json:"largerThan,omitempty" jsonschema:"only what is larger than this many bytes"`
+		SmallerThan    int64         `json:"smallerThan,omitempty" jsonschema:"only what is smaller than this many bytes"`
+		Favorites      bool          `json:"favorites,omitempty" jsonschema:"only the user's favorites"`
+		Limit          int           `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out, and none when aggregations are asked for"`
+		Offset         int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
+		SortBy         string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, like name, mtime, size, photo.takenDateTime or audio.year; by relevance when left out"`
+		Descending     bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
+		Aggregations   []aggregation `json:"aggregations,omitempty" jsonschema:"what to count or measure over everything the query matches, like the artists of the songs with the sum of their duration, the photos per month, or the sizes per type"`
+	}
+
+	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
+	// them: artist, then album, then the sum of the duration.
+	aggregation struct {
+		Field           string  `json:"field" jsonschema:"the field to group by or to measure, like audio.artist, audio.album, audio.genre, audio.year, photo.takenDateTime, photo.cameraModel, mediatype, size or mtime"`
+		Metric          string  `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets; audio.duration is milliseconds, size bytes"`
+		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out"`
+		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
+		Descending      bool    `json:"descending,omitempty" jsonschema:"the largest first"`
+		MinimumCount    int     `json:"minimumCount,omitempty" jsonschema:"leave out buckets with fewer matches"`
+		Ranges          []span  `json:"ranges,omitempty" jsonschema:"buckets by ranges of a number or date field instead of by value, like the months of photo.takenDateTime"`
+		SubAggregations []inner `json:"subAggregations,omitempty" jsonschema:"aggregations within each bucket, like the albums of each artist"`
+	}
+
+	inner struct {
+		Field           string `json:"field"`
+		Metric          string `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets"`
+		Size            int    `json:"size,omitempty"`
+		SortBy          string `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber"`
+		Descending      bool   `json:"descending,omitempty"`
+		MinimumCount    int    `json:"minimumCount,omitempty"`
+		Ranges          []span `json:"ranges,omitempty"`
+		SubAggregations []leaf `json:"subAggregations,omitempty" jsonschema:"aggregations within each bucket, like the sum of the duration of each album"`
+	}
+
+	leaf struct {
+		Field        string `json:"field"`
+		Metric       string `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets"`
+		Size         int    `json:"size,omitempty"`
+		SortBy       string `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber"`
+		Descending   bool   `json:"descending,omitempty"`
+		MinimumCount int    `json:"minimumCount,omitempty"`
+		Ranges       []span `json:"ranges,omitempty"`
+	}
+
+	// span is a range, from inclusive to exclusive.
+	span struct {
+		From string `json:"from,omitempty" jsonschema:"a number or an RFC 3339 date like 2026-01-01T00:00:00Z; open when left out"`
+		To   string `json:"to,omitempty" jsonschema:"a number or an RFC 3339 date; open when left out"`
 	}
 
 	favorites struct {
@@ -64,9 +112,13 @@ type (
 		Limit int    `json:"limit,omitempty" jsonschema:"how many favorites to return, 1 to 200; 200 when left out"`
 	}
 
+	// found is the structured answer; the aggregations nest to any depth, which an output schema
+	// cannot say, so they go as they are.
 	found struct {
-		Query string          `json:"query"`
-		Hits  []opencloud.Hit `json:"hits"`
+		Query        string          `json:"query"`
+		Total        int64           `json:"total"`
+		Hits         []opencloud.Hit `json:"hits"`
+		Aggregations any             `json:"aggregations,omitempty"`
 	}
 )
 
@@ -93,15 +145,61 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) 
 		}
 	}
 
-	return t.find(ctx, req, in.Space, f, in.Limit, 20)
+	page := opencloud.Query{From: in.Offset, Size: in.Limit}
+	if in.SortBy != "" {
+		page.Sort = []opencloud.Sort{{Field: in.SortBy, Descending: in.Descending}}
+	}
+
+	for _, a := range in.Aggregations {
+		page.Aggregations = append(page.Aggregations, a.option())
+	}
+
+	otherwise := 20
+	if len(page.Aggregations) > 0 {
+		otherwise = 0
+	}
+
+	return t.find(ctx, req, in.Space, f, page, otherwise)
+}
+
+func (a aggregation) option() opencloud.Aggregation {
+	o := opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+	for _, s := range a.SubAggregations {
+		o.Sub = append(o.Sub, s.option())
+	}
+
+	return o
+}
+
+func (a inner) option() opencloud.Aggregation {
+	o := opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+	for _, s := range a.SubAggregations {
+		o.Sub = append(o.Sub, s.option())
+	}
+
+	return o
+}
+
+func (a leaf) option() opencloud.Aggregation {
+	return opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+}
+
+func spans(in []span) []opencloud.Range {
+	out := make([]opencloud.Range, 0, len(in))
+	for _, r := range in {
+		out = append(out, opencloud.Range{From: r.From, To: r.To})
+	}
+
+	return out
 }
 
 func (t *tools) listFavorites(ctx context.Context, req *mcp.CallToolRequest, in favorites) (*mcp.CallToolResult, found, error) {
-	return t.find(ctx, req, in.Space, kql.Filter{Favorites: true}, in.Limit, maxHits)
+	return t.find(ctx, req, in.Space, kql.Filter{Favorites: true}, opencloud.Query{Size: in.Limit}, maxHits)
 }
 
-// find runs the filter's query in the space, or in every space when it is empty.
-func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string, f kql.Filter, limit, otherwise int) (*mcp.CallToolResult, found, error) {
+// find runs the filter's query in the space, or in every space when it is empty; page says which
+// hits, in what order, and what to aggregate. A size left at 0 is otherwise.
+func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string, f kql.Filter, page opencloud.Query, otherwise int) (*mcp.CallToolResult, found, error) {
 	q, err := f.KQL()
 	if err != nil {
 		return nil, found{}, err
@@ -127,16 +225,21 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 		in = &sp
 	}
 
-	if limit <= 0 {
-		limit = otherwise
+	if page.Size <= 0 {
+		page.Size = otherwise
 	}
 
-	hits, err := c.Search(ctx, in, q, min(limit, maxHits))
+	page.KQL = q
+	page.Size = min(page.Size, maxHits)
+
+	res, err := c.Search(ctx, in, page)
 	if errors.Is(err, opencloud.ErrBadQuery) {
 		return nil, found{}, withExamples(err, q)
 	} else if err != nil {
 		return nil, found{}, err
 	}
+
+	hits := res.Hits
 
 	var b strings.Builder
 
@@ -162,7 +265,7 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 		b.WriteString("\n")
 	}
 
-	if len(hits) == 0 {
+	if len(hits) == 0 && res.Total == 0 {
 		where := "any space"
 		if in != nil {
 			where = in.Name
@@ -175,7 +278,41 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 		}
 	}
 
-	return text(b.String()), found{Query: q, Hits: hits}, nil
+	if len(res.Aggregations) > 0 {
+		fmt.Fprintf(&b, "%d matches in all.\n", res.Total)
+		facets(&b, res.Aggregations, "")
+	}
+
+	out := found{Query: q, Total: res.Total, Hits: hits}
+	if len(res.Aggregations) > 0 {
+		out.Aggregations = res.Aggregations
+	}
+
+	return text(b.String()), out, nil
+}
+
+// facets writes the aggregations as an outline: a metric as one line, buckets as a line each,
+// with what is aggregated within a bucket indented below it.
+func facets(b *strings.Builder, in []opencloud.Facet, indent string) {
+	for _, f := range in {
+		if f.Metric != "" {
+			value := "no value"
+			if f.Value != nil {
+				value = strconv.FormatFloat(*f.Value, 'f', -1, 64)
+			}
+
+			fmt.Fprintf(b, "%s%s of %s: %s\n", indent, f.Metric, f.Field, value)
+
+			continue
+		}
+
+		fmt.Fprintf(b, "%s%s:\n", indent, f.Field)
+
+		for _, bk := range f.Buckets {
+			fmt.Fprintf(b, "%s  %s: %d\n", indent, bk.Key, bk.Count)
+			facets(b, bk.Aggregations, indent+"    ")
+		}
+	}
 }
 
 // withExamples is a refused query's error with the report's examples of the fields it uses.
