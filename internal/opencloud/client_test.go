@@ -215,6 +215,21 @@ func TestASearchWithoutASpaceLooksInAllOfThem(t *testing.T) {
 	}
 }
 
+func TestAHitCarriesItsTags(t *testing.T) {
+	_, url := cloud(t)
+	c := client(t, url, token)
+	sp := Space{ID: driveID, Name: "Docs"}
+
+	if _, err := c.Tag(t.Context(), sp, "restore.md", []string{"howto"}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := c.Search(t.Context(), &sp, Query{KQL: `name:"*restore*"`, Size: 5})
+	if err != nil || len(res.Hits) != 1 || !slices.Equal(res.Hits[0].Tags, []string{"howto"}) {
+		t.Errorf("hits %+v %v", res.Hits, err)
+	}
+}
+
 func TestTheWebDAVSearchFindsInOneSpaceOrAll(t *testing.T) {
 	_, url := cloud(t)
 	c := client(t, url, token)

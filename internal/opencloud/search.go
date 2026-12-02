@@ -309,6 +309,7 @@ func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
 		out.MIMEType = f.GetMimeType()
 	}
 
+	out.Tags = r.LibreGraphTags
 	out.Highlights = strings.TrimSpace(h.GetSummary())
 	out.Score = float64(h.GetRank())
 	out.Audio, out.Photo, out.Image, out.Location = r.Audio, r.Photo, r.Image, r.Location

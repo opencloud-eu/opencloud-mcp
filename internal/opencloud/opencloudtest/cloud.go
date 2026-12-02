@@ -971,14 +971,19 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			continue
 		}
 
-		hits = append(hits, map[string]any{
-			"hitId": fileID(h.space.id, h.path), "rank": i + 1, "summary": h.highlights,
-			"resource": map[string]any{
-				"id": fileID(h.space.id, h.path), "name": path.Base(h.path), "size": h.size,
-				"file":            map[string]any{"mimeType": "text/plain"},
-				"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
-			},
-		})
+		resource := map[string]any{
+			"id": fileID(h.space.id, h.path), "name": path.Base(h.path), "size": h.size,
+			"file":            map[string]any{"mimeType": "text/plain"},
+			"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
+		}
+
+		c.mu.Lock()
+		if tags := c.tags[fileID(h.space.id, h.path)]; len(tags) > 0 {
+			resource["@libre.graph.tags"] = slices.Clone(tags)
+		}
+		c.mu.Unlock()
+
+		hits = append(hits, map[string]any{"hitId": fileID(h.space.id, h.path), "rank": i + 1, "summary": h.highlights, "resource": resource})
 	}
 
 	container := map[string]any{"total": len(m.hits), "moreResultsAvailable": req.From+len(hits) < len(m.hits), "hits": hits}
