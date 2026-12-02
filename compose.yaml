@@ -30,7 +30,9 @@ services:
     restart: on-failure
 
   opencloud:
-    image: opencloudeu/opencloud-rolling:9.0.0
+    # a daily build, for LibreGraph's search (opencloud-eu/opencloud#3211), which no release has yet;
+    # pinned to the build of 2026-12-02, back to a release tag once one ships it
+    image: opencloudeu/opencloud-rolling:daily@sha256:f0a45f9bf5b4ee8fdd9e24c01a56310d3657315f7643325715af142ca5e96303
     entrypoint: ["/bin/sh"]
     command: ["-c", "opencloud init || true; sh /etc/opencloud-demo/seed.sh & exec opencloud server"]
     environment:
