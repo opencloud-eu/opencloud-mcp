@@ -33,38 +33,60 @@ var language = &mcp.Resource{
 func (t *tools) searchTools(s *mcp.Server) {
 	s.AddResource(language, readGuide)
 
-	add(t, s, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:  "search",
 		Title: "Search",
 		Description: "Search with OpenCloud's own search, in one space or in all of them: by words in the name or, where " +
 			"the instance extracts it, the text; and by folder, tags, type, modification, size and favorites. " +
 			"kql takes a query of OpenCloud's query language, like " + `tag:("invoice") AND NOT mediatype:pdf` + "; " +
-			language.URI + " shows it by example. Gives each file's space and path, to read with read_file, with the " +
-			"audio, photo, image and location facets OpenCloud extracted. sortBy orders the hits by a field; " +
-			"aggregations count or measure over everything the query matches, like the songs per artist with the " +
-			"sum of their duration, or the photos per month by ranges of photo.takenDateTime.",
+			language.URI + " shows it by example. Gives each file's space and path, to read with read_file",
 		Annotations: readOnly("Search"),
-	}, t.search)
+	}
+
+	// an OpenCloud without LibreGraph's search, like 9.0.0, is searched by WebDAV, with the filters only
+	if t.noGraphSearch {
+		tool.Description += "."
+		add(t, s, tool, t.searchDAV)
+
+		return
+	}
+
+	tool.Description += ", with the audio, photo, image and location facets OpenCloud extracted. sortBy orders the " +
+		"hits by a field; aggregations count or measure over everything the query matches, like the songs per " +
+		"artist with the sum of their duration, or the photos per month by ranges of photo.takenDateTime."
+	add(t, s, tool, t.search)
 }
 
 type (
+	// filters are the inputs both searches take, the terms of the query.
+	filters struct {
+		Space          string   `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
+		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
+		KQL            string   `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
+		Folder         string   `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
+		Tags           []string `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`
+		Type           string   `json:"type,omitempty" jsonschema:"file, folder, document, spreadsheet, presentation, pdf, image, video, audio, archive, or a MIME type like text/markdown"`
+		ModifiedAfter  string   `json:"modifiedAfter,omitempty" jsonschema:"only what changed after this, as 2026-01-31 or 2026-01-31T12:00:00Z; a date is midnight UTC"`
+		ModifiedBefore string   `json:"modifiedBefore,omitempty" jsonschema:"only what changed before this, as 2026-01-31 or 2026-01-31T12:00:00Z"`
+		LargerThan     int64    `json:"largerThan,omitempty" jsonschema:"only what is larger than this many bytes"`
+		SmallerThan    int64    `json:"smallerThan,omitempty" jsonschema:"only what is smaller than this many bytes"`
+		Favorites      bool     `json:"favorites,omitempty" jsonschema:"only the user's favorites"`
+	}
+
+	// query is the search by LibreGraph: the filters, a page of the hits in an order, and aggregations.
 	query struct {
-		Space          string        `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
-		Query          string        `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
-		KQL            string        `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
-		Folder         string        `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
-		Tags           []string      `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`
-		Type           string        `json:"type,omitempty" jsonschema:"file, folder, document, spreadsheet, presentation, pdf, image, video, audio, archive, or a MIME type like text/markdown"`
-		ModifiedAfter  string        `json:"modifiedAfter,omitempty" jsonschema:"only what changed after this, as 2026-01-31 or 2026-01-31T12:00:00Z; a date is midnight UTC"`
-		ModifiedBefore string        `json:"modifiedBefore,omitempty" jsonschema:"only what changed before this, as 2026-01-31 or 2026-01-31T12:00:00Z"`
-		LargerThan     int64         `json:"largerThan,omitempty" jsonschema:"only what is larger than this many bytes"`
-		SmallerThan    int64         `json:"smallerThan,omitempty" jsonschema:"only what is smaller than this many bytes"`
-		Favorites      bool          `json:"favorites,omitempty" jsonschema:"only the user's favorites"`
-		Limit          int           `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out, and none when aggregations are asked for"`
-		Offset         int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
-		SortBy         string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, like name, mtime, size, photo.takenDateTime or audio.year; by relevance when left out"`
-		Descending     bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
-		Aggregations   []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration"`
+		filters
+		Limit        int           `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out, and none when aggregations are asked for"`
+		Offset       int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
+		SortBy       string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, like name, mtime, size, photo.takenDateTime or audio.year; by relevance when left out"`
+		Descending   bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
+		Aggregations []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration"`
+	}
+
+	// davQuery is the search by WebDAV, for an OpenCloud without LibreGraph's search: the filters and how many.
+	davQuery struct {
+		filters
+		Limit int `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out"`
 	}
 
 	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
@@ -123,26 +145,9 @@ type (
 )
 
 func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) (*mcp.CallToolResult, found, error) {
-	f := kql.Filter{Words: in.Query, Query: in.KQL, Tags: in.Tags, Type: in.Type, Larger: in.LargerThan, Smaller: in.SmallerThan, Favorites: in.Favorites}
-
-	var err error
-
-	if f.After, err = moment(in.ModifiedAfter); err != nil {
+	f, err := in.filter()
+	if err != nil {
 		return nil, found{}, err
-	}
-
-	if f.Before, err = moment(in.ModifiedBefore); err != nil {
-		return nil, found{}, err
-	}
-
-	if in.Folder != "" {
-		if in.Space == "" {
-			return nil, found{}, errors.New("a folder needs its space")
-		}
-
-		if f.Folder, err = opencloud.Clean(in.Folder); err != nil {
-			return nil, found{}, err
-		}
 	}
 
 	page := opencloud.Query{From: in.Offset, Size: in.Limit}
@@ -160,6 +165,42 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) 
 	}
 
 	return t.find(ctx, req, in.Space, f, page, otherwise)
+}
+
+func (t *tools) searchDAV(ctx context.Context, req *mcp.CallToolRequest, in davQuery) (*mcp.CallToolResult, found, error) {
+	f, err := in.filter()
+	if err != nil {
+		return nil, found{}, err
+	}
+
+	return t.find(ctx, req, in.Space, f, opencloud.Query{Size: in.Limit}, 20)
+}
+
+// filter is the inputs as the terms of a query.
+func (in filters) filter() (kql.Filter, error) {
+	f := kql.Filter{Words: in.Query, Query: in.KQL, Tags: in.Tags, Type: in.Type, Larger: in.LargerThan, Smaller: in.SmallerThan, Favorites: in.Favorites}
+
+	var err error
+
+	if f.After, err = moment(in.ModifiedAfter); err != nil {
+		return f, err
+	}
+
+	if f.Before, err = moment(in.ModifiedBefore); err != nil {
+		return f, err
+	}
+
+	if in.Folder != "" {
+		if in.Space == "" {
+			return f, errors.New("a folder needs its space")
+		}
+
+		if f.Folder, err = opencloud.Clean(in.Folder); err != nil {
+			return f, err
+		}
+	}
+
+	return f, nil
 }
 
 func (a aggregation) option() opencloud.Aggregation {
@@ -237,10 +278,13 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	page.KQL = q
 	page.Size = min(page.Size, maxHits)
 
-	res, err := c.Search(ctx, in, page)
-	if errors.Is(err, opencloud.ErrBadQuery) {
+	res, err := t.run(ctx, c, in, page)
+	switch {
+	case errors.Is(err, opencloud.ErrBadQuery):
 		return nil, found{}, withExamples(err, q)
-	} else if err != nil {
+	case errors.Is(err, opencloud.ErrNoGraphSearch):
+		return nil, found{}, fmt.Errorf("%w; the MCP server is to be started with --no-graph-search for it", err)
+	case err != nil:
 		return nil, found{}, err
 	}
 
@@ -294,6 +338,17 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	}
 
 	return text(b.String()), out, nil
+}
+
+// run is the search by LibreGraph, or by WebDAV with noGraphSearch, which counts only the hits it returns.
+func (t *tools) run(ctx context.Context, c *opencloud.Client, in *opencloud.Space, page opencloud.Query) (opencloud.Result, error) {
+	if !t.noGraphSearch {
+		return c.Search(ctx, in, page)
+	}
+
+	hits, err := c.SearchDAV(ctx, in, page.KQL, page.Size)
+
+	return opencloud.Result{Total: int64(len(hits)), Hits: hits}, err
 }
 
 // facets writes the aggregations as an outline: a metric as one line, buckets as a line each,

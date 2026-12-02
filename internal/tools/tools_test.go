@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/png"
 	"maps"
@@ -70,6 +71,13 @@ func connectBoth(t *testing.T) (*mcp.ClientSession, *mcp.ClientSession, *openclo
 func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.ClientSession {
 	t.Helper()
 
+	return sessionWith(t, cloud, user, tok, Options{})
+}
+
+// sessionWith is a session on a server of these options, working as user.
+func sessionWith(t *testing.T, cloud *opencloud.Cloud, user, tok string, opts Options) *mcp.ClientSession {
+	t.Helper()
+
 	c, err := cloud.AppToken(user, opencloud.Secret(tok))
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +85,9 @@ func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.Client
 
 	st, ct := mcp.NewInMemoryTransports()
 
-	ss, err := New(Options{Access: As(c), Version: "test"}).Connect(t.Context(), st, nil)
+	opts.Access, opts.Version = As(c), "test"
+
+	ss, err := New(opts).Connect(t.Context(), st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +297,62 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "limit": 5, "sortBy": "name", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
 	if isErr || !strings.HasPrefix(out, "restore.md") || !strings.Contains(out, "\nsum of size: ") {
 		t.Errorf("hits and aggregations %q", out)
+	}
+}
+
+func TestWithoutGraphSearchTheSearchGoesByWebDAV(t *testing.T) {
+	_, _, fake := connectBoth(t)
+	fake.NoGraphSearch.Store(true)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// on an OpenCloud without the route the Graph search says how to start the server
+	cs := session(t, cloud, "alice", token)
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "--no-graph-search") {
+		t.Errorf("graph search on 9.0.0 %q", out)
+	}
+
+	cs = sessionWith(t, cloud, "alice", token, Options{NoGraphSearch: true})
+
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); isErr || out != "restore.md: <mark>restore</mark>\n" {
+		t.Errorf("search %q", out)
+	}
+
+	if out, isErr := call(t, cs, "search", map[string]any{"query": "own note"}); isErr || out != "Alice: mine.md: <mark>own note</mark>\n" {
+		t.Errorf("across spaces %q", out)
+	}
+
+	if out, isErr := call(t, cs, "list_favorites", nil); isErr || !strings.HasPrefix(out, "Nothing in any space matches is:favorite") {
+		t.Errorf("favorites %q", out)
+	}
+
+	// the inputs only LibreGraph serves are not offered at all
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tool := range tools.Tools {
+		if tool.Name != "search" {
+			continue
+		}
+
+		schema, _ := json.Marshal(tool.InputSchema)
+		for _, graphOnly := range []string{"aggregations", "sortBy", "descending", "offset"} {
+			if strings.Contains(string(schema), `"`+graphOnly+`"`) {
+				t.Errorf("the WebDAV search offers %s", graphOnly)
+			}
+		}
+
+		if !strings.Contains(string(schema), `"kql"`) || !strings.Contains(string(schema), `"limit"`) {
+			t.Errorf("the WebDAV search lacks its inputs %s", schema)
+		}
 	}
 }
 

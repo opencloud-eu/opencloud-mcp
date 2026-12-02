@@ -215,6 +215,58 @@ func TestASearchWithoutASpaceLooksInAllOfThem(t *testing.T) {
 	}
 }
 
+func TestTheWebDAVSearchFindsInOneSpaceOrAll(t *testing.T) {
+	_, url := cloud(t)
+	c := client(t, url, token)
+	sp := Space{ID: driveID, Name: "Docs"}
+
+	hits, err := c.SearchDAV(t.Context(), &sp, `(name:"*restore*" OR content:"restore")`, 10)
+	if err != nil || len(hits) != 1 || hits[0].Path != "restore.md" || hits[0].Space != driveID {
+		t.Errorf("in the space %+v %v", hits, err)
+	}
+
+	hits, err = c.SearchDAV(t.Context(), nil, `(name:"*o*" OR content:"own note")`, 10)
+	if err != nil || len(hits) != 2 {
+		t.Errorf("in every space %+v %v", hits, err)
+	}
+
+	_, err = c.SearchDAV(t.Context(), &sp, `(mediatype:document`, 10)
+	if !errors.Is(err, ErrBadQuery) {
+		t.Errorf("refused: %v", err)
+	}
+}
+
+func TestAnOpenCloudWithoutGraphSearchIsSaid(t *testing.T) {
+	fake, url := cloud(t)
+	fake.NoGraphSearch.Store(true)
+	c := client(t, url, token)
+
+	if _, err := c.Search(t.Context(), nil, Query{KQL: "a", Size: 1}); !errors.Is(err, ErrNoGraphSearch) {
+		t.Errorf("search: %v", err)
+	}
+
+	if hits, err := c.SearchDAV(t.Context(), nil, `name:"*restore*"`, 10); err != nil || len(hits) != 1 {
+		t.Errorf("the WebDAV search %+v %v", hits, err)
+	}
+}
+
+func TestASearchResultOfAnotherSpaceIsDropped(t *testing.T) {
+	for href, want := range map[string]string{
+		"/dav/spaces/" + driveID + "/guides/install.md":                    "guides/install.md",
+		"/remote.php/dav/spaces/" + driveID + "/a%20b.md":                  "a b.md",
+		"/dav/spaces/" + strings.ReplaceAll(driveID, "$", "%24") + "/x.md": "x.md",
+		"/dav/spaces/" + driveID + "!node/y.md":                            "y.md",
+		"/dav/spaces/other$space/z.md":                                     "",
+		"/dav/spaces/" + driveID:                                           "",
+		"/dav/spaces/" + driveID + "/../other/z.md":                        "",
+	} {
+		got, ok := inSpace(href, driveID)
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: %q %v", href, got, ok)
+		}
+	}
+}
+
 func TestARefusedQueryIsSaidWithOpenCloudsReason(t *testing.T) {
 	_, url := cloud(t)
 	c := client(t, url, token)

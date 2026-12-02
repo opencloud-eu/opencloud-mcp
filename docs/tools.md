@@ -184,6 +184,12 @@ change on; a client of that revision re-reads.
 `POST /v1beta1/search/query`. The service takes OpenCloud's query language, KQL, as it is; one
 space is a `scope:"<space id>"` term in front of the query, all of them is the query alone.
 
+That route came after OpenCloud 9.0.0, which answers it with 404; `search` then says to start the
+server with `--no-graph-search`. With it, `search` and `list_favorites` are the WebDAV `REPORT`
+with `search-files` on `/dav/spaces/<space id>` for one space, or on `/dav/spaces/` for all of
+them, as the web UI of 9.0.0 sends it. `search` then takes the filters below and `limit`, and
+offers no `sortBy`, `descending`, `offset` or `aggregations`, and its hits carry no facets.
+
 The inputs become one query, each a term of a form that OpenCloud's search parity report proves
 on both of its engines, bleve and OpenSearch, joined by `AND`:
 

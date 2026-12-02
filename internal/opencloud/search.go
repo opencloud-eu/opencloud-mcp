@@ -1,16 +1,20 @@
 package opencloud
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,7 +103,8 @@ type Bucket struct {
 // Search asks OpenCloud's search what the query finds in the space, or in every space the user sees
 // when sp is nil. It is LibreGraph's POST /v1beta1/search/query, the one the Photos app and the
 // music server use, which hands the KQL to the search service with a scope term for the space, and
-// answers the hits with their facets and the aggregations; a query the service refuses is ErrBadQuery.
+// answers the hits with their facets and the aggregations; a query the service refuses is ErrBadQuery,
+// an OpenCloud without the route, like 9.0.0, ErrNoGraphSearch.
 func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error) {
 	kql := strings.TrimSpace(q.KQL)
 	if kql == "" {
@@ -149,7 +154,8 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 		case http.StatusUnauthorized:
 			return Result{}, c.refused()
 		case http.StatusNotFound:
-			return Result{}, fail(ErrSpaceNotFound, "OpenCloud does not know %s", where)
+			// the route answers no 404 of its own, an unknown space is a scope that matches nothing
+			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which came after 9.0.0")
 		default:
 			return Result{}, fmt.Errorf("searching %s: %w", where, err)
 		}
@@ -378,6 +384,148 @@ type response struct {
 			} `xml:"resourcetype"`
 		} `xml:"prop"`
 	} `xml:"propstat"`
+}
+
+// SearchDAV asks OpenCloud's search what the KQL query finds in the space, or in every space the
+// user sees when sp is nil, by the WebDAV REPORT search-files the web client sends, for an
+// OpenCloud without LibreGraph's search. It hands the query to the search service as it is; a
+// query the service refuses is ErrBadQuery. It knows no order, no paging and no aggregations.
+func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit int) ([]Hit, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, fail(ErrBadQuery, "the search has no query")
+	}
+
+	var body bytes.Buffer
+	body.WriteString(`<?xml version="1.0" encoding="utf-8"?><oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
+	body.WriteString(`<d:prop><oc:name/><oc:fileid/><d:getcontentlength/><oc:size/><d:resourcetype/><d:getcontenttype/>` +
+		`<d:getlastmodified/><oc:tags/><oc:favorite/><oc:score/><oc:highlights/></d:prop><oc:search><oc:pattern>`)
+
+	if err := xml.EscapeText(&body, []byte(query)); err != nil {
+		return nil, fmt.Errorf("writing the search: %w", err)
+	}
+
+	fmt.Fprintf(&body, `</oc:pattern><oc:limit>%d</oc:limit></oc:search></oc:search-files>`, limit)
+
+	where, at := "every space", c.base+"/dav/spaces/"
+	if sp != nil {
+		where, at = "the space "+sp.Name, c.spaceURL(*sp)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "REPORT", at, &body)
+	if err != nil {
+		return nil, fmt.Errorf("the search: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("searching %s: %w", where, err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusMultiStatus:
+	case http.StatusBadRequest:
+		return nil, fail(ErrBadQuery, "OpenCloud refused the query %s: %s", query, refusal(resp.Body))
+	case http.StatusUnauthorized:
+		return nil, c.refused()
+	case http.StatusNotFound:
+		return nil, fail(ErrSpaceNotFound, "OpenCloud does not know %s", where)
+	default:
+		return nil, fmt.Errorf("OpenCloud's search answered %s", resp.Status)
+	}
+
+	var ms multistatus
+	if err := xml.NewDecoder(io.LimitReader(resp.Body, MaxRead)).Decode(&ms); err != nil {
+		return nil, fmt.Errorf("reading the search's answer: %w", err)
+	}
+
+	var spaces []Space
+	if sp != nil {
+		spaces = []Space{*sp}
+	} else if spaces, err = c.Spaces(ctx); err != nil {
+		return nil, err
+	}
+
+	hits := make([]Hit, 0, len(ms.Responses))
+
+	for _, r := range ms.Responses {
+		h, ok := davHit(r, spaces)
+		if ok {
+			hits = append(hits, h)
+		}
+	}
+
+	return hits, nil
+}
+
+// davHit is a result of the WebDAV search as a Hit of one of the spaces; a result of none of them is not one.
+func davHit(r response, spaces []Space) (Hit, bool) {
+	var h Hit
+
+	for _, sp := range spaces {
+		if p, ok := inSpace(r.Href, sp.ID); ok {
+			h = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
+
+			break
+		}
+	}
+
+	if h.Path == "" {
+		return h, false
+	}
+
+	for _, ps := range r.Propstat {
+		if !strings.Contains(ps.Status, " 200 ") {
+			continue
+		}
+
+		p := ps.Prop
+		h.ID = strings.TrimSpace(p.FileID)
+		h.Folder = p.ResourceType.Collection != nil
+		h.MIMEType = strings.TrimSpace(p.ContentType)
+		h.Favorite = strings.TrimSpace(p.Favorite) == "1"
+		h.Highlights = strings.TrimSpace(p.Highlights)
+		// a property missing from the answer leaves its field zero
+		h.Size, _ = strconv.ParseInt(strings.TrimSpace(p.Length+p.Size), 10, 64)
+		h.Score, _ = strconv.ParseFloat(strings.TrimSpace(p.Score), 64)
+
+		if t, err := time.Parse(time.RFC1123, strings.TrimSpace(p.Modified)); err == nil {
+			h.Modified = t.UTC().Format(time.RFC3339)
+		}
+
+		for t := range strings.SplitSeq(p.Tags, ",") {
+			if t = strings.TrimSpace(t); t != "" {
+				h.Tags = append(h.Tags, t)
+			}
+		}
+	}
+
+	return h, true
+}
+
+// inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result
+// of any other space is not the space's.
+func inSpace(href, spaceID string) (string, bool) {
+	u, err := url.Parse(href)
+	if err != nil {
+		return "", false
+	}
+
+	_, rest, ok := strings.Cut(u.Path, "/dav/spaces/")
+	if !ok {
+		return "", false
+	}
+
+	id, p, _ := strings.Cut(rest, "/")
+	if storage(id) != storage(spaceID) {
+		return "", false
+	}
+
+	p, err = Clean(p)
+
+	return p, err == nil && p != ""
 }
 
 // storage is a space id without the node it may name, <storage>$<space>.

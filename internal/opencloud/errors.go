@@ -29,6 +29,8 @@ var (
 	ErrTooLarge = errors.New("file too large")
 	// ErrBadQuery is a search query OpenCloud's search refuses.
 	ErrBadQuery = errors.New("query refused")
+	// ErrNoGraphSearch is an OpenCloud without LibreGraph's search, like 9.0.0.
+	ErrNoGraphSearch = errors.New("no graph search")
 	// ErrForeignOrigin is a request to anywhere but the configured OpenCloud.
 	ErrForeignOrigin = errors.New("request outside the configured OpenCloud")
 )

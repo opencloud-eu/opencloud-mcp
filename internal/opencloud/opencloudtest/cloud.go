@@ -64,6 +64,8 @@ type Cloud struct {
 
 	// Wrong counts the requests signed in otherwise or not at all.
 	Wrong atomic.Int64
+	// NoGraphSearch makes the fake an OpenCloud like 9.0.0, which has no LibreGraph search route.
+	NoGraphSearch atomic.Bool
 }
 
 type space struct {
@@ -860,6 +862,12 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 func (c *Cloud) searched(w http.ResponseWriter, r *http.Request, mine []*space) bool {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/graph/v1beta1/search/query":
+		if c.NoGraphSearch.Load() {
+			http.NotFound(w, r)
+
+			return true
+		}
+
 		c.graphSearch(w, r, mine)
 	case r.Method == "REPORT" && r.URL.Path == "/dav/spaces/":
 		c.search(w, r, mine)
