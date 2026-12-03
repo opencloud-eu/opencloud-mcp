@@ -172,6 +172,55 @@ var kinds = map[string]string{
 	"list_apps": "reads", "open_in_app": "reads", "create_document": "adds",
 }
 
+// the TypeScript SDK of MCP, LibreChat's among others, takes a schema only as an object and drops
+// the whole tool list over a true
+func TestEverySchemaOfAToolIsAnObject(t *testing.T) {
+	cs, _ := connect(t)
+
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var walk func(tool, at string, schema any)
+	walk = func(tool, at string, schema any) {
+		s, ok := schema.(map[string]any)
+		if !ok {
+			t.Errorf("%s: the schema at %s is %v, not an object", tool, at, schema)
+			return
+		}
+
+		props, _ := s["properties"].(map[string]any)
+		for name, sub := range props {
+			walk(tool, at+"."+name, sub)
+		}
+
+		if items, ok := s["items"]; ok {
+			walk(tool, at+"[]", items)
+		}
+	}
+
+	for _, tool := range res.Tools {
+		for at, schema := range map[string]any{"input": tool.InputSchema, "output": tool.OutputSchema} {
+			if schema == nil {
+				continue
+			}
+
+			b, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var v any
+			if err := json.Unmarshal(b, &v); err != nil {
+				t.Fatal(err)
+			}
+
+			walk(tool.Name, at, v)
+		}
+	}
+}
+
 func TestTheToolsSayWhatTheyChange(t *testing.T) {
 	cs, _ := connect(t)
 
