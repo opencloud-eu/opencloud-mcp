@@ -40,6 +40,9 @@ type Options struct {
 	Toolsets []string
 	// ReadOnly leaves out every tool that changes something.
 	ReadOnly bool
+	// NoGraphSearch searches by the WebDAV REPORT instead of LibreGraph, for an OpenCloud without
+	// LibreGraph's search like 9.0.0; search then offers no order, paging, facets or aggregations.
+	NoGraphSearch bool
 }
 
 // toolsets are the groups of tools by what they work on, and what registers each.
@@ -71,7 +74,7 @@ var Toolsets = func() []string {
 
 // New is the MCP server: of one request over HTTP, or of the one session on stdio.
 func New(opts Options) *mcp.Server {
-	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly}
+	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, noGraphSearch: opts.NoGraphSearch}
 	if t.interval <= 0 {
 		t.interval = 5 * time.Second
 	}
@@ -139,6 +142,8 @@ type tools struct {
 	interval time.Duration
 	log      *slog.Logger
 	readOnly bool
+	// noGraphSearch is Options.NoGraphSearch.
+	noGraphSearch bool
 }
 
 // middleware answers resources/list for the request's user, whose documents are not resources

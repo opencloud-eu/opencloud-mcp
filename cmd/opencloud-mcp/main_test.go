@@ -49,8 +49,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.noGraph {
 		t.Errorf("per request %+v %v", cfg, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envNoGraph: "true"})
+
+	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.noGraph {
+		t.Errorf("no graph search by env %+v %v", cfg, err)
+	}
+
+	if cfg, err = configure([]string{"--no-graph-search=false"}, e, io.Discard); err != nil || cfg.noGraph {
+		t.Errorf("graph search by flag over env %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envToolsets: "trash", envReadOnly: "true"})
@@ -164,6 +174,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
+		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envNoGraph: "sometimes"}), `OPENCLOUD_MCP_NO_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":0", "--oidc-exchange-audience", "web"}, with(nil, nil), "needs all of"},

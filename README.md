@@ -30,7 +30,9 @@ In detail, the server lets a client:
 
 - **read**: list spaces and folders, read markdown, text, CSV and PDF, open one section of a
   document by its heading, see previews of images and documents
-- **search**: OpenCloud's own search by words, folder, tags, type, date, size or KQL
+- **search**: OpenCloud's own search by words, folder, tags, type, date, size or KQL, sorted by
+  a field, with the audio and photo facets of each hit, and aggregations: the songs per artist
+  with the sum of their duration, the photos per month
 - **write**: write text files, create folders, copy, move and delete
 - **undo**: restore from the trash and earlier versions of a file
 - **share**: with people and groups, by links; accept what others share
@@ -61,8 +63,10 @@ server and the tools stay the same.
 
 ## Install
 
-Tested with OpenCloud 9.0.0. Earlier versions are not supported; later ones should work but are
-not checked.
+Tested with OpenCloud 9.0.0 and the rolling release. Earlier versions are not supported; later
+ones should work but are not checked. `search` asks LibreGraph's search, which came after 9.0.0:
+on 9.0.x start the server with `--no-graph-search`, which searches by WebDAV, without order,
+facets and aggregations.
 
 For Claude Desktop, download `opencloud-mcp-<version>.mcpb` from the
 [latest release](https://github.com/opencloud-eu/opencloud-mcp/releases/latest) and open it.
@@ -156,7 +160,7 @@ Open http://localhost and sign in as `alice@example.com` / `demo`. The rest is i
 | APIs         | LibreGraph, WebDAV, OCS and the app provider                                |
 | Resources    | documents as `opencloud:///spaces/<space id>/<path>`, with change notices   |
 | Left out     | admin and education routes, credentials, locks, binary uploads; see [why](docs/tools.md#left-out) |
-| Tested with  | OpenCloud 9.0.0                                                             |
+| Tested with  | OpenCloud 9.0.0 (with `--no-graph-search`) and the rolling release          |
 | Runs as      | one Go binary or a container                                                |
 | License      | Apache 2.0                                                                  |
 
