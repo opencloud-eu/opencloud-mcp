@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -42,6 +43,23 @@ func connect(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
 	cs, _, fake := connectBoth(t)
 
 	return cs, fake
+}
+
+// connectGraph is connect on a server that searches by LibreGraph.
+func connectGraph(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
+	t.Helper()
+
+	_, _, fake := connectBoth(t)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sessionWith(t, cloud, "alice", token, Options{GraphSearch: true}), fake
 }
 
 // connectBoth is a session as alice and one as bob on the fake OpenCloud of connect.
@@ -84,6 +102,13 @@ func connectBoth(t *testing.T) (*mcp.ClientSession, *mcp.ClientSession, *openclo
 func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.ClientSession {
 	t.Helper()
 
+	return sessionWith(t, cloud, user, tok, Options{})
+}
+
+// sessionWith is a session on a server of these options, working as user.
+func sessionWith(t *testing.T, cloud *opencloud.Cloud, user, tok string, opts Options) *mcp.ClientSession {
+	t.Helper()
+
 	c, err := cloud.AppToken(user, opencloud.Secret(tok))
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +116,9 @@ func session(t *testing.T, cloud *opencloud.Cloud, user, tok string) *mcp.Client
 
 	st, ct := mcp.NewInMemoryTransports()
 
-	ss, err := New(Options{Access: As(c), Version: "test", Cloud: cloud.URL()}).Connect(t.Context(), st, nil)
+	opts.Access, opts.Version, opts.Cloud = As(c), "test", cloud.URL()
+
+	ss, err := New(opts).Connect(t.Context(), st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,6 +444,134 @@ func TestTheDocumentsNameTheirSpace(t *testing.T) {
 	shown, _ := got.StructuredContent.(map[string]any)
 	if sp, _ := shown["space"].(map[string]any); got.IsError || sp["name"] != "Docs" || sp["id"] != "storage$docs" {
 		t.Errorf("what the view of list_documents shows %v", got.StructuredContent)
+	}
+}
+
+func TestTheAggregationsAreOutlined(t *testing.T) {
+	cs, _ := connectGraph(t)
+
+	out, isErr := call(t, cs, "search", map[string]any{
+		"space": "Docs", "query": "restore",
+		"aggregations": []map[string]any{{"field": "name", "sortBy": "keyAsString", "subAggregations": []map[string]any{{"field": "size", "metric": "sum"}}}},
+	})
+	if isErr || !strings.HasPrefix(out, "1 matches in all.\nname:\n  restore.md: 1\n    sum of size: ") {
+		t.Errorf("aggregations %q", out)
+	}
+
+	// with aggregations and no limit the hits stay out
+	if strings.Contains(out, "Docs: restore.md") {
+		t.Errorf("hits besides the aggregations %q", out)
+	}
+
+	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "limit": 5, "sortBy": "name", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
+	if isErr || !strings.HasPrefix(out, "restore.md") || !strings.Contains(out, "\nsum of size: ") {
+		t.Errorf("hits and aggregations %q", out)
+	}
+}
+
+func TestTheHitsAreOrderedByAField(t *testing.T) {
+	cs, _ := connectGraph(t)
+
+	names := func(descending bool) []string {
+		out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "limit": 200, "sortBy": "name", "descending": descending})
+		if isErr {
+			t.Fatalf("ordered by name %q", out)
+		}
+
+		var got []string
+		for line := range strings.Lines(out) {
+			name, _, _ := strings.Cut(path.Base(strings.TrimSpace(line)), ":")
+			got = append(got, name)
+		}
+
+		return got
+	}
+
+	up, down := names(false), names(true)
+	if len(up) < 2 || !slices.IsSorted(up) {
+		t.Errorf("by name %q", up)
+	}
+
+	slices.Reverse(down)
+
+	if !slices.Equal(up, down) {
+		t.Errorf("by name descending %q, ascending %q", down, up)
+	}
+
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "sortBy": "mtime"}); !isErr || !strings.Contains(out, "not sortable") {
+		t.Errorf("ordered by mtime %q", out)
+	}
+}
+
+func TestAnAggregationAloneIsOverEveryFile(t *testing.T) {
+	cs, fake := connectGraph(t)
+
+	out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
+	if isErr || !strings.Contains(out, "sum of size: ") || !slices.Equal(fake.Searches(), []string{"mediatype:file"}) {
+		t.Errorf("an aggregation alone %q, asked %q", out, fake.Searches())
+	}
+
+	for _, field := range []string{"mediatype", "lastModifiedDateTime"} {
+		out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": field}}})
+		if !isErr || !strings.Contains(out, field) || !strings.Contains(out, "mimeType") {
+			t.Errorf("the aggregation of %s %q", field, out)
+		}
+	}
+}
+
+func TestWithoutGraphSearchTheSearchGoesByWebDAV(t *testing.T) {
+	_, _, fake := connectBoth(t)
+	fake.NoGraphSearch.Store(true)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// on an OpenCloud without the route the Graph search says how to start the server
+	cs := sessionWith(t, cloud, "alice", token, Options{GraphSearch: true})
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "without --graph-search") {
+		t.Errorf("graph search on 9.2.0 %q", out)
+	}
+
+	cs = session(t, cloud, "alice", token)
+
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); isErr || out != "restore.md: <mark>restore</mark>\n" {
+		t.Errorf("search %q", out)
+	}
+
+	if out, isErr := call(t, cs, "search", map[string]any{"query": "own note"}); isErr || out != "Alice: mine.md: <mark>own</mark> <mark>note</mark>\n" {
+		t.Errorf("across spaces %q", out)
+	}
+
+	if out, isErr := call(t, cs, "list_favorites", nil); isErr || !strings.HasPrefix(out, "Nothing in any space matches is:favorite") {
+		t.Errorf("favorites %q", out)
+	}
+
+	// the inputs only LibreGraph serves are not offered at all
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tool := range tools.Tools {
+		if tool.Name != "search" {
+			continue
+		}
+
+		schema, _ := json.Marshal(tool.InputSchema)
+		for _, graphOnly := range []string{"aggregations", "sortBy", "descending", "offset"} {
+			if strings.Contains(string(schema), `"`+graphOnly+`"`) {
+				t.Errorf("the WebDAV search offers %s", graphOnly)
+			}
+		}
+
+		if !strings.Contains(string(schema), `"kql"`) || !strings.Contains(string(schema), `"limit"`) {
+			t.Errorf("the WebDAV search lacks its inputs %s", schema)
+		}
 	}
 }
 

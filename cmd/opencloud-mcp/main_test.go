@@ -49,8 +49,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil || cfg.graphSearch {
 		t.Errorf("per request %+v %v", cfg, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envGraph: "true"})
+
+	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.graphSearch {
+		t.Errorf("graph search by env %+v %v", cfg, err)
+	}
+
+	if cfg, err = configure([]string{"--graph-search=false"}, e, io.Discard); err != nil || cfg.graphSearch {
+		t.Errorf("no graph search by flag over env %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envToolsets: "trash", envReadOnly: "true"})
@@ -184,6 +194,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
 		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, shares, history, or none`},
+		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envGraph: "sometimes"}), `OPENCLOUD_MCP_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":0", "--oidc-exchange-audience", "web"}, with(nil, nil), "needs all of"},

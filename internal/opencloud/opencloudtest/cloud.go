@@ -67,6 +67,8 @@ type Cloud struct {
 
 	// Wrong counts the requests signed in otherwise or not at all.
 	Wrong atomic.Int64
+	// NoGraphSearch makes the fake an OpenCloud like 9.2.0, which has no LibreGraph search route.
+	NoGraphSearch atomic.Bool
 }
 
 type space struct {
@@ -247,9 +249,7 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method == "REPORT" && r.URL.Path == "/dav/spaces/" {
-		c.search(w, r, mine)
-
+	if c.searched(w, r, mine) {
 		return
 	}
 
@@ -671,7 +671,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 
 	it := map[string]any{
 		"id": fileID(s.id, p), keyName: info.Name(), "eTag": fmt.Sprintf(`"%d"`, s.etag(p)),
-		"lastModifiedDateTime": info.ModTime().UTC().Format(time.RFC3339Nano), "size": info.Size(),
+		"lastModifiedDateTime": info.ModTime().UTC().Format(time.RFC3339Nano), keySize: info.Size(),
 		keyWebURL: "https://cloud.example.com/f/" + url.PathEscape(fileID(s.id, p)),
 	}
 
@@ -681,7 +681,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	case info.IsDir():
 		it["folder"] = map[string]any{}
 	default:
-		it["file"] = map[string]any{"mimeType": cmp.Or(types[path.Ext(p)], "application/octet-stream")}
+		it["file"] = map[string]any{keyMIMEType: cmp.Or(types[path.Ext(p)], "application/octet-stream")}
 	}
 
 	if p != "/" {
@@ -793,27 +793,7 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 	}
 	c.mu.Unlock()
 
-	m.onlyFavorites = strings.Contains(rep.Search.Pattern, "is:favorite")
-
-	for _, g := range wordPattern.FindAllStringSubmatch(rep.Search.Pattern, -1) {
-		m.words = append(m.words, word{strings.ToLower(g[1]), strings.ToLower(g[2])})
-	}
-
-	if len(m.words) == 0 {
-		var w word
-
-		if g := namePattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-			w.name = strings.ToLower(g[1])
-		}
-
-		if g := contentPattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-			w.content = strings.ToLower(g[1])
-		}
-
-		if w != (word{}) {
-			m.words = []word{w}
-		}
-	}
+	m.terms(rep.Search.Pattern)
 
 	m.out.WriteString(`<?xml version="1.0" encoding="UTF-8"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 
@@ -843,13 +823,53 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 // word is a term of the search, found in a name or a text.
 type word struct{ name, content string }
 
-// matcher writes the search's results as it walks the spaces.
+// matcher writes the search's results as it walks the spaces, and keeps them for the Graph
+// search, which answers them as JSON.
 type matcher struct {
 	words         []word
 	onlyFavorites bool
-	favorites     map[string]bool
-	limit, found  int
-	out           strings.Builder
+	// every file matches, as mediatype:file does
+	every        bool
+	favorites    map[string]bool
+	limit, found int
+	out          strings.Builder
+	hits         []result
+}
+
+// result is one file a search matched.
+type result struct {
+	space      *space
+	path       string
+	size       int64
+	favorite   bool
+	highlights string
+}
+
+// terms takes the words and is:favorite of the pattern.
+func (m *matcher) terms(pattern string) {
+	m.onlyFavorites = strings.Contains(pattern, "is:favorite")
+
+	for _, g := range wordPattern.FindAllStringSubmatch(pattern, -1) {
+		m.words = append(m.words, word{strings.ToLower(g[1]), strings.ToLower(g[2])})
+	}
+
+	if len(m.words) > 0 {
+		return
+	}
+
+	var w word
+
+	if g := namePattern.FindStringSubmatch(pattern); g != nil {
+		w.name = strings.ToLower(g[1])
+	}
+
+	if g := contentPattern.FindStringSubmatch(pattern); g != nil {
+		w.content = strings.ToLower(g[1])
+	}
+
+	if w != (word{}) {
+		m.words = []word{w}
+	}
 }
 
 func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInfo) error {
@@ -882,18 +902,262 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 
 	highlights := strings.Join(marks, " ")
 
-	if (len(m.words) == 0 && !m.onlyFavorites) || (m.onlyFavorites && !favorite) {
+	if (len(m.words) == 0 && !m.onlyFavorites && !m.every) || (m.onlyFavorites && !favorite) {
 		return nil
 	}
 
 	m.found++
 	href := (&url.URL{Path: "/dav/spaces/" + s.id + p}).EscapedPath()
+	m.hits = append(m.hits, result{space: s, path: p, size: info.Size(), favorite: favorite, highlights: highlights})
+
 	fmt.Fprintf(&m.out, `<d:response><d:href>%s</d:href><d:propstat><d:prop><oc:name>%s</oc:name><d:getcontentlength>%d</d:getcontentlength>`+
 		`<d:resourcetype></d:resourcetype><oc:fileid>%s</oc:fileid><oc:favorite>%s</oc:favorite><oc:score>1</oc:score><oc:highlights>%s</oc:highlights>`+
 		`</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`,
 		escape(href), escape(info.Name()), info.Size(), escape(fileID(s.id, p)), flag(favorite), escape(highlights))
 
 	return nil
+}
+
+// searched answers a search over every space, LibreGraph's or the WebDAV REPORT.
+func (c *Cloud) searched(w http.ResponseWriter, r *http.Request, mine []*space) bool {
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/graph/v1beta1/search/query":
+		if c.NoGraphSearch.Load() {
+			http.NotFound(w, r)
+
+			return true
+		}
+
+		c.graphSearch(w, r, mine)
+	case r.Method == "REPORT" && r.URL.Path == "/dav/spaces/":
+		c.search(w, r, mine)
+	default:
+		return false
+	}
+
+	return true
+}
+
+var scopePattern = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+
+// graphSearch answers LibreGraph's POST /v1beta1/search/query like search does the REPORT: the
+// scope term names the space, the rest is the pattern. The aggregations it serves are what the
+// tests ask for: buckets of "name" by file, with "size" summed below them, and "size" as a metric.
+func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*space) {
+	var body struct {
+		Requests []struct {
+			Query struct {
+				QueryString string `json:"queryString"`
+			} `json:"query"`
+			From int `json:"from"`
+			Size int `json:"size"`
+			Sort []struct {
+				Name       string `json:"name"`
+				Descending bool   `json:"isDescending"`
+			} `json:"sortProperties"`
+			Aggregations []aggregation `json:"aggregations"`
+		} `json:"requests"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Requests) != 1 {
+		graphError(w, http.StatusBadRequest, "invalid body schema definition")
+
+		return
+	}
+
+	req := body.Requests[0]
+	pattern := strings.TrimSpace(req.Query.QueryString)
+
+	if g := scopePattern.FindStringSubmatch(pattern); g != nil {
+		pattern = g[2]
+		spaces = nil
+
+		for _, s := range c.spaces {
+			if s.id == g[1] {
+				spaces = []*space{s}
+			}
+		}
+	}
+
+	if pattern == "" {
+		graphError(w, http.StatusBadRequest, "the query is empty")
+
+		return
+	}
+
+	if why := refused(req.Aggregations); why != "" {
+		graphError(w, http.StatusBadRequest, why)
+
+		return
+	}
+
+	c.mu.Lock()
+	c.searches = append(c.searches, pattern)
+	c.mu.Unlock()
+
+	if strings.HasSuffix(pattern, " AND") || strings.Count(pattern, "(") != strings.Count(pattern, ")") {
+		graphError(w, http.StatusBadRequest, "error: bad request: invalid query syntax at 1:20")
+
+		return
+	}
+
+	c.mu.Lock()
+	m := matcher{favorites: map[string]bool{}, every: pattern == "mediatype:file"}
+	for id := range c.favorites {
+		m.favorites[id] = true
+	}
+	c.mu.Unlock()
+
+	m.terms(pattern)
+
+	for _, s := range spaces {
+		walk := func(p string, info fs.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+
+			return m.match(r.Context(), s, p, info)
+		}
+
+		if err := walkFS(r.Context(), s.fs, "/", walk); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+
+			return
+		}
+	}
+
+	for _, by := range req.Sort {
+		var less func(a, b result) int
+
+		switch by.Name {
+		case keyName:
+			less = func(a, b result) int { return strings.Compare(path.Base(a.path), path.Base(b.path)) }
+		case keySize:
+			less = func(a, b result) int { return cmp.Compare(a.size, b.size) }
+		default:
+			// a facet's field orders nothing here, the fake's files have none
+			if strings.Contains(by.Name, ".") {
+				continue
+			}
+
+			graphError(w, http.StatusBadRequest, fmt.Sprintf("field %q is not sortable; sortable are scalar hit fields such as name, size, lastModifiedDateTime, mimeType or photo.takenDateTime", by.Name))
+
+			return
+		}
+
+		slices.SortStableFunc(m.hits, func(a, b result) int {
+			if by.Descending {
+				return less(b, a)
+			}
+
+			return less(a, b)
+		})
+	}
+
+	hits := make([]map[string]any, 0, len(m.hits))
+
+	for i, h := range m.hits {
+		if i < req.From || len(hits) >= req.Size {
+			continue
+		}
+
+		resource := map[string]any{
+			"id": fileID(h.space.id, h.path), keyName: path.Base(h.path), keySize: h.size,
+			"file":            map[string]any{keyMIMEType: "text/plain"},
+			"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
+		}
+
+		if h.favorite {
+			resource["@libre.graph.me.following"] = true
+		}
+
+		c.mu.Lock()
+		if tags := c.tags[fileID(h.space.id, h.path)]; len(tags) > 0 {
+			resource["@libre.graph.tags"] = slices.Clone(tags)
+		}
+		c.mu.Unlock()
+
+		hits = append(hits, map[string]any{"hitId": fileID(h.space.id, h.path), "rank": i + 1, "summary": h.highlights, "resource": resource})
+	}
+
+	container := map[string]any{"total": len(m.hits), "moreResultsAvailable": req.From+len(hits) < len(m.hits), "hits": hits}
+	if len(req.Aggregations) > 0 {
+		container["aggregations"] = aggregate(req.Aggregations, m.hits)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"value": []any{map[string]any{"hitsContainers": []any{container}}}})
+}
+
+// aggregation is a LibreGraph aggregationOption as the fake reads it.
+type aggregation struct {
+	Field  string `json:"field"`
+	Metric *struct {
+		Kind string `json:"kind"`
+	} `json:"@libre.graph.metricDefinition"`
+	Buckets *struct {
+		Ranges []json.RawMessage `json:"ranges"`
+	} `json:"bucketDefinition"`
+	Sub []aggregation `json:"@libre.graph.subAggregations"`
+}
+
+// refused is why Graph refuses the aggregations, empty when it takes them: a field is spelled like
+// the driveItem's property or is a facet's, and a date field is aggregated by ranges only.
+func refused(aggs []aggregation) string {
+	for _, a := range aggs {
+		switch a.Field {
+		case keyName, keySize, keyMIMEType, "@libre.graph.tags":
+		case "lastModifiedDateTime", "photo.takenDateTime":
+			if a.Metric == nil && (a.Buckets == nil || len(a.Buckets.Ranges) == 0) {
+				return fmt.Sprintf("terms aggregation is not supported on date field %q; use bucketDefinition.ranges", a.Field)
+			}
+		default:
+			if !strings.Contains(a.Field, ".") {
+				return fmt.Sprintf("unknown aggregation field %q", a.Field)
+			}
+		}
+
+		if why := refused(a.Sub); why != "" {
+			return why
+		}
+	}
+
+	return ""
+}
+
+// aggregate answers the aggregations over the hits: "name" buckets by file name, "size" sums the
+// sizes; any other field answers no buckets.
+func aggregate(aggs []aggregation, hits []result) []map[string]any {
+	out := make([]map[string]any, 0, len(aggs))
+
+	for _, a := range aggs {
+		if a.Metric != nil {
+			var sum float64
+			for _, h := range hits {
+				sum += float64(h.size)
+			}
+
+			out = append(out, map[string]any{"field": a.Field, "@libre.graph.metric": map[string]any{"kind": a.Metric.Kind, "value": sum}})
+
+			continue
+		}
+
+		buckets := []map[string]any{}
+
+		if a.Field == keyName {
+			for _, h := range hits {
+				b := map[string]any{"key": path.Base(h.path), "count": 1}
+				if len(a.Sub) > 0 {
+					b["@libre.graph.subAggregations"] = aggregate(a.Sub, []result{h})
+				}
+
+				buckets = append(buckets, b)
+			}
+		}
+
+		out = append(out, map[string]any{"field": a.Field, "buckets": buckets})
+	}
+
+	return out
 }
 
 // put writes text to p in mem, creating its folders.

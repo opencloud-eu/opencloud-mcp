@@ -16,7 +16,7 @@ limit the client cannot talk the server out of. The resources stay either way.
 API is what the tool talks to: Graph is LibreGraph under `/graph`, WebDAV the spaces under
 `/dav/spaces`, OCS the notifications under `/ocs`, the app provider `/app`. Graph comes first, it finds an item by its path
 (`/v1.0/drives/{id}/root:/<path>`); WebDAV only where OpenCloud 9.0.0 serves no working Graph
-route: reading and writing content, creating folders, moving, copying, deleting, search, trash,
+route: reading and writing content, creating folders, moving, copying, deleting, trash,
 versions and previews.
 
 The errors say what went wrong in a sentence a model can pass on: the token was refused, there is
@@ -56,7 +56,7 @@ or extracts its text, and gives it out a moment later.
 | `delete_item`     | changes | WebDAV | deletes into the trash                                                                               |
 | `add_favorite`    | adds    | Graph  | marks a favorite                                                                                     |
 | `remove_favorite` | changes | Graph  | unmarks a favorite                                                                                   |
-| `list_favorites`  | reads   | WebDAV | the user's favorites, in one space or all                                                            |
+| `list_favorites`  | reads   | Graph  | the user's favorites, in one space or all                                                            |
 | `preview_image`   | reads   | WebDAV | an image or a document as a picture that fits a box, 512 pixels by default                           |
 
 ## Documents and search
@@ -64,7 +64,7 @@ or extracts its text, and gives it out a moment later.
 | Tool             | Kind  | API    | What it does                                                                                                                  |
 | ---------------- | ----- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | `list_documents` | reads | Graph  | the documents of one space as resource links, with title, size and modification                                               |
-| `search`         | reads | WebDAV | OpenCloud's own search in one space or all, by words, folder, tags, type, date, size, favorites or KQL; see [Search](#search) |
+| `search`         | reads | Graph  | OpenCloud's own search in one space or all, by words, folder, tags, type, date, size, favorites or KQL, sorted and with aggregations; see [Search](#search) |
 
 ## Trash
 
@@ -322,9 +322,16 @@ not before a resource it reads, and opens no view by itself; neither can be turn
 
 ## Search
 
-`search` is OpenCloud's search service, the same one the web UI's search bar uses: a WebDAV
-`REPORT` with `search-files` on `/dav/spaces/<space id>` for one space, or on `/dav/spaces/` for
-all of them. The service takes OpenCloud's query language, KQL, as it is.
+`search` is OpenCloud's search service, the same one the web UI's search bar uses. By default
+`search` and `list_favorites` are the WebDAV `REPORT` with `search-files` on
+`/dav/spaces/<space id>` for one space, or on `/dav/spaces/` for all of them, as the web UI sends
+it. `search` then takes the filters below and `limit`, and offers no `sortBy`, `descending`,
+`offset` or `aggregations`, and its hits carry no facets.
+
+With `--graph-search` they are LibreGraph's `POST /v1beta1/search/query` instead, which takes
+OpenCloud's query language, KQL, as it is; one space is a `scope:"<space id>"` term in front of
+the query, all of them is the query alone. No release has that route yet, 9.2.0 included, which
+answers it with 404; `search` then says to start the server without `--graph-search`.
 
 The inputs become one query, each a term of a form that OpenCloud's search parity report proves
 on both of its engines, bleve and OpenSearch, joined by `AND`:
@@ -339,6 +346,36 @@ on both of its engines, bleve and OpenSearch, joined by `AND`:
 | `modifiedAfter`, `modifiedBefore` | `mtime>"2026-01-31T00:00:00Z"`, `mtime<"2026-02-01T00:00:00Z"` |
 | `largerThan`, `smallerThan`       | `size>1000`, `size<1000`                                       |
 | `favorites`                       | `is:favorite`, which the service makes the user's favorites    |
+
+`sortBy` and `descending` order the hits by a field spelled like the property of a hit: `name`,
+`size`, `mimeType`, `lastModifiedDateTime`, or any single-valued property of a facet as
+`facet.property`, like `photo.takenDateTime`, `audio.year` or `image.width` (`mtime` is refused as
+not sortable); an OpenCloud before opencloud-eu/opencloud#3298 refuses any order. `offset` and
+`limit` page through them. Each hit carries the facets OpenCloud extracted from the file: `audio`
+(artist, album, title, genre, year, duration), `photo` (camera, exposure, when it was taken),
+`image` (width, height) and `location`.
+
+`aggregations` ask for counts or measures over everything the query matches, besides the hits
+or instead of them (`limit` left out gives none then). An aggregation names a field and is one of
+
+- buckets by value: `{"field": "audio.artist", "size": 10}`, the most frequent first and 10 of
+  them when `size` is left out, or by
+  `sortBy` `keyAsString` or `keyAsNumber`, `descending` or not, `minimumCount` dropping the rare
+- buckets by `ranges`: `{"field": "photo.takenDateTime", "ranges": [{"from": "2026-01-01T00:00:00Z", "to": "2026-02-01T00:00:00Z"}]}`,
+  bounds as numbers or RFC 3339 dates, from inclusive to exclusive, an empty bound open
+- a `metric`: `{"field": "audio.duration", "metric": "sum"}`, also `avg`, `min` and `max`
+
+and may carry `subAggregations` within each bucket, three levels deep: the artists, each with
+their albums, each with the sum of its duration. The answer is an outline in the text and the
+aggregations as they come in the structured content. A field is spelled like the property of a
+hit, not like the query's field: `name`, `size`, `mimeType`, `lastModifiedDateTime`,
+`@libre.graph.tags`, and any property of a facet as `facet.property`, of `audio`, `photo`, `image`
+and `location`, like `audio.artist` or `photo.cameraModel`; `mediatype`, `mtime` and a property no
+facet has are refused as unknown. A date field, `lastModifiedDateTime` or `photo.takenDateTime`, is
+aggregated by `ranges` only.
+
+A search that names nothing to look for is refused, unless it asks for aggregations: those are
+then over every file the user sees, like the songs per artist with `{"field": "audio.artist"}` alone.
 
 `list_favorites` is that last term alone. The report itself is `internal/kql/parity.md`, as
 OpenCloud writes it for the version in `internal/kql/version`; `mise run kql` fetches it again

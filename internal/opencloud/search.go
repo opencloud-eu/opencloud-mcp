@@ -3,16 +3,22 @@ package opencloud
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	libregraph "github.com/opencloud-eu/libre-graph-api-go"
 )
 
 // Hit is a file or folder a search found.
@@ -30,14 +36,375 @@ type Hit struct {
 	Favorite   bool     `json:"favorite,omitempty"`
 	Score      float64  `json:"score,omitempty"`
 	Highlights string   `json:"highlights,omitempty"`
+	// The facets OpenCloud extracted from the file, where it has them.
+	Audio    *libregraph.Audio          `json:"audio,omitempty"`
+	Photo    *libregraph.Photo          `json:"photo,omitempty"`
+	Image    *libregraph.Image          `json:"image,omitempty"`
+	Location *libregraph.GeoCoordinates `json:"location,omitempty"`
 	// Link opens it in OpenCloud's web UI.
 	Link string `json:"link,omitempty"`
 }
 
-// Search asks OpenCloud's search what the KQL query finds in the space, or in every space the
-// user sees when sp is nil. It is the WebDAV REPORT search-files the web client sends, which hands
-// the query to the search service as it is; a query the service refuses is ErrBadQuery.
-func (c *Client) Search(ctx context.Context, sp *Space, query string, limit int) ([]Hit, error) {
+// Query is what a search asks for: the KQL, a page of the hits, their order and aggregations.
+type Query struct {
+	KQL string
+	// From skips that many hits, Size is how many to return; 0 returns none, which serves a
+	// query that is only after its aggregations.
+	From, Size   int
+	Sort         []Sort
+	Aggregations []Aggregation
+}
+
+// Sort orders the hits by a field spelled like the property of a hit, like lastModifiedDateTime or audio.year.
+type Sort struct {
+	Field      string
+	Descending bool
+}
+
+// Aggregation is a LibreGraph aggregationOption: the buckets of a field, the buckets of its
+// ranges, or a metric over it, each with aggregations of its own below.
+type Aggregation struct {
+	Field        string
+	Size         int
+	SortBy       string
+	Descending   bool
+	MinimumCount int
+	Ranges       []Range
+	Metric       string
+	Sub          []Aggregation
+}
+
+// Range is a bucket from one bound to the next, as numbers or RFC 3339 dates; an empty bound is open.
+type Range struct {
+	From, To string
+}
+
+// Result is what a search found: how many hits there are in all, the page asked for, and the aggregations.
+type Result struct {
+	Total        int64   `json:"total"`
+	More         bool    `json:"more,omitempty"`
+	Hits         []Hit   `json:"hits"`
+	Aggregations []Facet `json:"aggregations,omitempty"`
+}
+
+// Facet is an aggregation's answer: a metric's value, or buckets, each with the facets below it.
+type Facet struct {
+	Field   string   `json:"field"`
+	Metric  string   `json:"metric,omitempty"`
+	Value   *float64 `json:"value,omitempty"`
+	Buckets []Bucket `json:"buckets,omitempty"`
+}
+
+// Bucket is one key of a bucket aggregation with its count.
+type Bucket struct {
+	Key          string  `json:"key"`
+	Count        int64   `json:"count"`
+	Aggregations []Facet `json:"aggregations,omitempty"`
+}
+
+// Search asks OpenCloud's search what the query finds in the space, or in every space the user sees
+// when sp is nil. It is LibreGraph's POST /v1beta1/search/query, the one the Photos app and the
+// music server use, which hands the KQL to the search service with a scope term for the space, and
+// answers the hits with their facets and the aggregations; a query the service refuses is ErrBadQuery,
+// a request it refuses for anything else, like an aggregation's field, ErrBadSearch, an OpenCloud
+// without the route, like 9.2.0, ErrNoGraphSearch.
+func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error) {
+	kql := strings.TrimSpace(q.KQL)
+	if kql == "" {
+		return Result{}, fail(ErrBadQuery, "the search has no query")
+	}
+
+	where := "every space"
+	if sp != nil {
+		where = "the space " + sp.Name
+		kql = fmt.Sprintf("scope:%q AND (%s)", sp.ID, kql)
+	}
+
+	req := libregraph.SearchRequest{
+		EntityTypes: []string{"driveItem"},
+		Query:       libregraph.SearchQuery{QueryString: kql},
+		Size:        new(clamp(q.Size)),
+	}
+
+	if q.From > 0 {
+		req.From = new(clamp(q.From))
+	}
+
+	for _, s := range q.Sort {
+		req.SortProperties = append(req.SortProperties, libregraph.SortProperty{Name: s.Field, IsDescending: new(s.Descending)})
+	}
+
+	for _, a := range q.Aggregations {
+		req.Aggregations = append(req.Aggregations, option(a))
+	}
+
+	body := libregraph.SearchQueryRequest{Requests: []libregraph.SearchRequest{req}}
+
+	answer, resp, err := c.graph.SearchApi.SearchQuery(ctx).SearchQueryRequest(body).Execute()
+	if resp != nil {
+		defer resp.Body.Close()
+	}
+
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+
+		switch status {
+		case http.StatusBadRequest:
+			// the search service's refusal of the query starts with "error: bad request: ", Graph's own
+			// of the request, like "unknown aggregation field", does not
+			if why, ok := strings.CutPrefix(reason(err), "error: bad request: "); ok {
+				return Result{}, fail(ErrBadQuery, "OpenCloud refused the query %s: %s", q.KQL, why)
+			}
+
+			return Result{}, fail(ErrBadSearch, "OpenCloud refused the search: %s", reason(err))
+		case http.StatusNotImplemented:
+			// an OpenCloud before opencloud-eu/opencloud#3298 answers "sortProperties is not supported yet"
+			return Result{}, fail(ErrBadSearch, "OpenCloud refused the search: %s", reason(err))
+		case http.StatusUnauthorized:
+			return Result{}, c.refused()
+		case http.StatusNotFound:
+			// the route answers no 404 of its own, an unknown space is a scope that matches nothing
+			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which no release has yet")
+		default:
+			return Result{}, fmt.Errorf("searching %s: %w", where, err)
+		}
+	}
+
+	var out Result
+
+	if len(answer.Value) == 0 || len(answer.Value[0].HitsContainers) == 0 {
+		out.Hits = []Hit{}
+
+		return out, nil
+	}
+
+	container := answer.Value[0].HitsContainers[0]
+	out.Total = container.GetTotal()
+	out.More = container.GetMoreResultsAvailable()
+	out.Aggregations = facets(container.Aggregations)
+
+	var spaces []Space
+	if sp != nil {
+		spaces = []Space{*sp}
+	} else if spaces, err = c.Spaces(ctx); err != nil {
+		return Result{}, err
+	}
+
+	out.Hits = make([]Hit, 0, len(container.Hits))
+
+	for _, h := range container.Hits {
+		if hit, ok := hit(h, spaces); ok {
+			hit.Link = c.link(hit.ID)
+			out.Hits = append(out.Hits, hit)
+		}
+	}
+
+	return out, nil
+}
+
+// option is the aggregation as LibreGraph takes it: a metric, or buckets with their definition
+// when one is asked for, and the aggregations below it.
+func option(a Aggregation) libregraph.AggregationOption {
+	o := libregraph.AggregationOption{Field: a.Field}
+
+	if a.Size > 0 {
+		o.Size = new(clamp(a.Size))
+	}
+
+	switch {
+	case a.Metric != "":
+		o.LibreGraphMetricDefinition = &libregraph.MetricDefinition{Kind: a.Metric}
+	case a.SortBy != "" || a.Descending || a.MinimumCount > 0 || len(a.Ranges) > 0:
+		bd := libregraph.BucketDefinition{SortBy: a.SortBy}
+
+		// OpenCloud orders by count ascending once a definition names it; the most frequent first
+		// is what it does without one
+		if bd.SortBy == "" {
+			bd.SortBy = "count"
+			bd.IsDescending = new(true)
+		} else if a.Descending {
+			bd.IsDescending = new(true)
+		}
+
+		if a.MinimumCount > 0 {
+			bd.MinimumCount = new(clamp(a.MinimumCount))
+		}
+
+		for _, r := range a.Ranges {
+			var br libregraph.BucketAggregationRange
+			if r.From != "" {
+				br.From = new(r.From)
+			}
+
+			if r.To != "" {
+				br.To = new(r.To)
+			}
+
+			bd.Ranges = append(bd.Ranges, br)
+		}
+
+		o.BucketDefinition = &bd
+	}
+
+	for _, s := range a.Sub {
+		o.LibreGraphSubAggregations = append(o.LibreGraphSubAggregations, option(s))
+	}
+
+	return o
+}
+
+// clamp is n as the int32 LibreGraph takes, within its range; a page or bucket count never gets near it.
+func clamp(n int) int32 {
+	return int32(min(max(n, 0), math.MaxInt32))
+}
+
+// facets are the aggregations of an answer as Facets, buckets and metrics alike, to any depth.
+func facets(in []libregraph.SearchAggregation) []Facet {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]Facet, 0, len(in))
+
+	for _, a := range in {
+		f := Facet{Field: a.GetField()}
+
+		if m, ok := a.GetLibreGraphMetricOk(); ok && m != nil {
+			f.Metric = m.GetKind()
+			if v, ok := m.GetValueOk(); ok && v != nil {
+				value := *v
+				f.Value = &value
+			}
+		}
+
+		for _, b := range a.Buckets {
+			f.Buckets = append(f.Buckets, Bucket{Key: b.GetKey(), Count: b.GetCount(), Aggregations: facets(b.LibreGraphSubAggregations)})
+		}
+
+		out = append(out, f)
+	}
+
+	return out
+}
+
+// hit is a result of the search as a Hit of one of the spaces; a result of none of them is not one.
+func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
+	r := h.Resource
+	if r == nil {
+		return Hit{}, false
+	}
+
+	ref := r.GetParentReference()
+
+	var out Hit
+
+	for _, sp := range spaces {
+		if sp.ID == ref.GetDriveId() {
+			out = Hit{Space: sp.ID, SpaceName: sp.Name}
+
+			break
+		}
+	}
+
+	if out.Space == "" {
+		return out, false
+	}
+
+	out.Path = strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/")
+	out.ID = r.GetId()
+	out.Folder = r.Folder != nil
+	out.Size = r.GetSize()
+	if f := r.File; f != nil {
+		out.MIMEType = f.GetMimeType()
+	}
+
+	out.Tags = r.LibreGraphTags
+	out.Favorite = r.GetLibreGraphMeFollowing()
+	out.Highlights = strings.TrimSpace(h.GetSummary())
+	out.Score = float64(h.GetRank())
+	out.Audio, out.Photo, out.Image, out.Location = r.Audio, r.Photo, r.Image, r.Location
+
+	if t, ok := r.GetLastModifiedDateTimeOk(); ok && t != nil {
+		out.Modified = t.UTC().Format(time.RFC3339)
+	}
+
+	return out, true
+}
+
+// reason is what LibreGraph says about a request it refused, the message of its OData error.
+func reason(err error) string {
+	var oerr *libregraph.GenericOpenAPIError
+	if !errors.As(err, &oerr) {
+		return err.Error()
+	}
+
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	if json.Unmarshal(oerr.Body(), &e) != nil || e.Error.Message == "" {
+		return strings.TrimSpace(string(oerr.Body()))
+	}
+
+	return e.Error.Message
+}
+
+var message = regexp.MustCompile(`<s:message>([^<]*)</s:message>`)
+
+// refusal is what OpenCloud says about a query it refused, like "the operator 'AND' is missing an
+// operand".
+func refusal(body io.Reader) string {
+	b, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	if err != nil {
+		return "the answer could not be read"
+	}
+
+	m := message.FindSubmatch(b)
+	if m == nil {
+		return "no reason given"
+	}
+
+	return strings.TrimPrefix(html.UnescapeString(string(m[1])), "error: bad request: ")
+}
+
+// multistatus is the part of a PROPFIND or search answer read here; tags without a namespace match any.
+type multistatus struct {
+	Responses []response `xml:"response"`
+}
+
+type response struct {
+	Href     string `xml:"href"`
+	Propstat []struct {
+		Status string `xml:"status"`
+		Prop   struct {
+			FileID       string `xml:"fileid"`
+			Length       string `xml:"getcontentlength"`
+			Size         string `xml:"size"`
+			ContentType  string `xml:"getcontenttype"`
+			Modified     string `xml:"getlastmodified"`
+			Tags         string `xml:"tags"`
+			Favorite     string `xml:"favorite"`
+			Score        string `xml:"score"`
+			Highlights   string `xml:"highlights"`
+			Location     string `xml:"trashbin-original-location"`
+			Timestamp    string `xml:"trashbin-delete-timestamp"`
+			ResourceType struct {
+				Collection *struct{} `xml:"collection"`
+			} `xml:"resourcetype"`
+		} `xml:"prop"`
+	} `xml:"propstat"`
+}
+
+// SearchDAV asks OpenCloud's search what the KQL query finds in the space, or in every space the
+// user sees when sp is nil, by the WebDAV REPORT search-files the web client sends, for an
+// OpenCloud without LibreGraph's search. It hands the query to the search service as it is; a
+// query the service refuses is ErrBadQuery. It knows no order, no paging and no aggregations.
+func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit int) ([]Hit, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, fail(ErrBadQuery, "the search has no query")
 	}
@@ -98,25 +465,31 @@ func (c *Client) Search(ctx context.Context, sp *Space, query string, limit int)
 	hits := make([]Hit, 0, len(ms.Responses))
 
 	for _, r := range ms.Responses {
-		h, ok := hit(r, spaces)
+		h, ok := davHit(r, spaces)
 		if !ok {
 			continue
 		}
 
-		// the search gives no web URL; OpenCloud's LibreGraph makes it of the id the same way, the
-		// id's ! escaped, which JoinPath would leave
-		if h.ID != "" {
-			h.Link = c.base + "/f/" + url.PathEscape(h.ID)
-		}
-
+		h.Link = c.link(h.ID)
 		hits = append(hits, h)
 	}
 
 	return hits, nil
 }
 
-// hit is a result of the search as a Hit of one of the spaces; a result of none of them is not one.
-func hit(r response, spaces []Space) (Hit, bool) {
+// link opens the item of the id in OpenCloud's web UI, none without an id. The search gives no web
+// URL; OpenCloud's LibreGraph makes it of the id the same way, the id's ! escaped, which JoinPath
+// would leave.
+func (c *Client) link(id string) string {
+	if id == "" {
+		return ""
+	}
+
+	return c.base + "/f/" + url.PathEscape(id)
+}
+
+// davHit is a result of the WebDAV search as a Hit of one of the spaces; a result of none of them is not one.
+func davHit(r response, spaces []Space) (Hit, bool) {
 	var h Hit
 
 	for _, sp := range spaces {
@@ -158,52 +531,6 @@ func hit(r response, spaces []Space) (Hit, bool) {
 	}
 
 	return h, true
-}
-
-var message = regexp.MustCompile(`<s:message>([^<]*)</s:message>`)
-
-// refusal is what OpenCloud says about a query it refused, like "the operator 'AND' is missing an
-// operand".
-func refusal(body io.Reader) string {
-	b, err := io.ReadAll(io.LimitReader(body, 64<<10))
-	if err != nil {
-		return "the answer could not be read"
-	}
-
-	m := message.FindSubmatch(b)
-	if m == nil {
-		return "no reason given"
-	}
-
-	return strings.TrimPrefix(html.UnescapeString(string(m[1])), "error: bad request: ")
-}
-
-// multistatus is the part of a PROPFIND or search answer read here; tags without a namespace match any.
-type multistatus struct {
-	Responses []response `xml:"response"`
-}
-
-type response struct {
-	Href     string `xml:"href"`
-	Propstat []struct {
-		Status string `xml:"status"`
-		Prop   struct {
-			FileID       string `xml:"fileid"`
-			Length       string `xml:"getcontentlength"`
-			Size         string `xml:"size"`
-			ContentType  string `xml:"getcontenttype"`
-			Modified     string `xml:"getlastmodified"`
-			Tags         string `xml:"tags"`
-			Favorite     string `xml:"favorite"`
-			Score        string `xml:"score"`
-			Highlights   string `xml:"highlights"`
-			Location     string `xml:"trashbin-original-location"`
-			Timestamp    string `xml:"trashbin-delete-timestamp"`
-			ResourceType struct {
-				Collection *struct{} `xml:"collection"`
-			} `xml:"resourcetype"`
-		} `xml:"prop"`
-	} `xml:"propstat"`
 }
 
 // inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result

@@ -48,6 +48,10 @@ type Options struct {
 	// Views are the views the server offers, all of them when nil, none when empty; a tool whose
 	// view is left out answers as text alone.
 	Views []string
+	// GraphSearch searches by LibreGraph instead of the WebDAV REPORT, for an OpenCloud with
+	// LibreGraph's search, which no release has yet; only then does search offer order, paging,
+	// facets and aggregations.
+	GraphSearch bool
 }
 
 // toolsets are the groups of tools by what they work on, and what registers each.
@@ -81,7 +85,7 @@ var Toolsets = func() []string {
 func New(opts Options) *mcp.Server {
 	on := func(set string) bool { return len(opts.Toolsets) == 0 || slices.Contains(opts.Toolsets, set) }
 	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, cloud: opts.Cloud,
-		searches: on("search"), views: map[string]bool{}, reads: map[string]bool{}}
+		graphSearch: opts.GraphSearch, searches: on("search"), views: map[string]bool{}, reads: map[string]bool{}}
 	for _, v := range allViews {
 		t.views[v.URI] = opts.Views == nil || slices.Contains(opts.Views, v.Name)
 	}
@@ -198,6 +202,8 @@ type tools struct {
 	log      *slog.Logger
 	readOnly bool
 	cloud    string
+	// graphSearch is Options.GraphSearch.
+	graphSearch bool
 	// searches is whether the search tool is there, which list_folder points to
 	searches bool
 	// names are the tools added, which every result names for a view

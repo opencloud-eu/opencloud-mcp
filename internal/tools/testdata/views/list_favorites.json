@@ -12,7 +12,8 @@
         "spaceName": "Docs"
       }
     ],
-    "query": "is:favorite"
+    "query": "is:favorite",
+    "total": 1
   },
   "view": "browser"
 }

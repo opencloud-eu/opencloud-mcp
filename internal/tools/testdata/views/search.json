@@ -16,7 +16,8 @@
         "spaceName": "Docs"
       }
     ],
-    "query": "(name:\"*restore*\" OR content:\"restore\")"
+    "query": "(name:\"*restore*\" OR content:\"restore\")",
+    "total": 1
   },
   "view": "browser"
 }

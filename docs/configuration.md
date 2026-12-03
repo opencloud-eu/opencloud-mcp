@@ -18,6 +18,7 @@
 | `--toolsets`       | `OPENCLOUD_MCP_TOOLSETS`           | the groups of tools to offer, comma separated, all by default; see [Tools](tools.md) |
 | `--read-only`      | `OPENCLOUD_MCP_READ_ONLY`          | offer only the tools that change nothing                                         |
 | `--views`          | `OPENCLOUD_MCP_VIEWS`              | the MCP Apps views to offer, comma separated, all by default, `none` for none; see [Views](tools.md#views) |
+| `--graph-search`   | `OPENCLOUD_MCP_GRAPH_SEARCH`       | search by LibreGraph instead of WebDAV, for an OpenCloud that has it, which no release has yet; see [Search](tools.md#search) |
 
 A flag wins over its environment variable. No token or secret is ever logged or printed.
 

@@ -17,6 +17,8 @@ import (
 const (
 	keyValue       = "value"
 	keyName        = "name"
+	keySize        = "size"
+	keyMIMEType    = "mimeType"
 	keyDisplayName = "displayName"
 	keyDriveID     = "driveId"
 	keyError       = "error"

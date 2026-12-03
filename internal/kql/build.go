@@ -27,6 +27,9 @@ type Filter struct {
 	Favorites       bool
 }
 
+// ErrNothing is a filter that names nothing to look for.
+var ErrNothing = errors.New("the search names nothing to look for")
+
 var mediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]*(/[a-z0-9.+*-]+)?$`)
 
 // KQL is the query of the filter.
@@ -81,7 +84,7 @@ func (f Filter) KQL() (string, error) {
 	}
 
 	if len(terms) == 0 {
-		return "", errors.New("the search names nothing to look for")
+		return "", ErrNothing
 	}
 
 	return strings.Join(terms, " AND "), nil
