@@ -64,7 +64,7 @@ type Cloud struct {
 
 	// Wrong counts the requests signed in otherwise or not at all.
 	Wrong atomic.Int64
-	// NoGraphSearch makes the fake an OpenCloud like 9.0.0, which has no LibreGraph search route.
+	// NoGraphSearch makes the fake an OpenCloud like 9.2.0, which has no LibreGraph search route.
 	NoGraphSearch atomic.Bool
 }
 

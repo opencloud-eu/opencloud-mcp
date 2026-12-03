@@ -1,6 +1,7 @@
 #!/bin/sh
-# an app token for alice and bob, made once and kept in /tokens, printed on every start as the
-# environment of the live test: alice the user, bob the second one
+# an app token for each demo user, made once and kept in /tokens, which signs them up in OpenCloud
+# for the seed; alice's and bob's are printed on every start as the environment of the live test,
+# alice the user, bob the second one
 set -eu
 
 rauthy=http://id.localhost/auth/v1
@@ -14,7 +15,7 @@ field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 
 until curl $reach -fs -o /dev/null "$cloud/status.php"; do sleep 2; done
 
-for user in alice bob; do
+for user in alice bob carol dave; do
   if [ ! -s "/tokens/$user" ]; then
     # OpenCloud takes only tokens issued for itself, so the sign-in is exchanged first
     subject=$(curl $reach -fsS "$rauthy/oidc/token" \

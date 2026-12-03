@@ -1,5 +1,5 @@
 # docker build -t opencloud-mcp:dev .  (or: mise run image)
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.4
 
 # the build runs on the builder's own platform and compiles for the target, no emulation
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build

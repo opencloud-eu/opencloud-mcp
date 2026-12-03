@@ -71,6 +71,22 @@ func live(t *testing.T) (*Client, *Cloud, string) {
 	return c, cloud, user
 }
 
+// hasGraphSearch reports whether the OpenCloud of c has LibreGraph's search, which no release has yet.
+func hasGraphSearch(t *testing.T, c *Client) bool {
+	t.Helper()
+
+	_, err := c.Search(t.Context(), nil, Query{KQL: "mediatype:file", Size: 1})
+	if errors.Is(err, ErrNoGraphSearch) {
+		return false
+	}
+
+	if err != nil {
+		t.Fatalf("asking for LibreGraph's search: %v", err)
+	}
+
+	return true
+}
+
 // local reports whether host is this machine or a local development name.
 func local(host string) bool {
 	if ip := net.ParseIP(host); ip != nil {
@@ -143,7 +159,7 @@ func TestLiveAFileIsWrittenReadAndSearchedInThePersonalSpace(t *testing.T) {
 	}
 
 	// the index is filled in the background, so only the search's answer is checked, not its hits
-	if _, err := c.Search(t.Context(), &personal, Query{KQL: `name:"*opencloud-mcp*"`, Size: 5}); err != nil {
+	if _, err := c.SearchDAV(t.Context(), &personal, `name:"*opencloud-mcp*"`, 5); err != nil {
 		t.Errorf("search: %v", err)
 	}
 
@@ -216,6 +232,18 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		}
 	}
 
+	// the search the instance has: LibreGraph's, else WebDAV's, which a release answers
+	graph := hasGraphSearch(t, c)
+	search := func(q string) ([]Hit, error) {
+		if !graph {
+			return c.SearchDAV(t.Context(), &personal, q, 50)
+		}
+
+		res, err := c.Search(t.Context(), &personal, Query{KQL: q, Size: 50})
+
+		return res.Hits, err
+	}
+
 	in := func(f kql.Filter) []string {
 		t.Helper()
 
@@ -226,8 +254,7 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		res, err := c.Search(t.Context(), &personal, Query{KQL: q, Size: 50})
-		hits := res.Hits
+		hits, err := search(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
@@ -256,14 +283,13 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		t.Fatalf("budget.txt is not found: %v", budget)
 	}
 
-	res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`path:"./%s/budget.txt"`, dir), Size: 1})
-	hits := res.Hits
-	if err != nil || len(hits) != 1 || hits[0].ID == "" {
-		t.Fatalf("budget.txt's id %+v %v", hits, err)
+	budgetItem, err := c.item(t.Context(), personal, dir+"/budget.txt", "")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	tagged, err := http.NewRequestWithContext(t.Context(), http.MethodPut, c.base+"/graph/v1.0/extensions/org.libregraph/tags",
-		strings.NewReader(fmt.Sprintf(`{"resourceId":%q,"tags":[%q]}`, hits[0].ID, tag)))
+		strings.NewReader(fmt.Sprintf(`{"resourceId":%q,"tags":[%q]}`, budgetItem.GetId(), tag)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,10 +303,6 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 
 	for time.Now().Before(deadline) && len(in(kql.Filter{Tags: []string{tag}})) == 0 {
 		time.Sleep(time.Second)
-	}
-
-	if it, err := c.item(t.Context(), personal, dir+"/budget.txt", ""); err != nil || it.GetId() != hits[0].ID {
-		t.Errorf("budget.txt's id %q %v, the search's %q", it.GetId(), err, hits[0].ID)
 	}
 
 	for range 2 {
@@ -300,12 +322,12 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 	// a hit says itself whether it is a favorite, whatever the query asks for; a query asked before
 	// is answered as it was then for some seconds, hence the terms no other search here has
 	for _, q := range []string{"size>0 AND mediatype:file", "NOT is:favorite", "size>0 AND is:favorite"} {
-		res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`path:"./%s" AND %s`, dir, q), Size: 50})
-		if err != nil || len(res.Hits) == 0 {
-			t.Fatalf("%s: %+v %v", q, res.Hits, err)
+		hits, err := search(fmt.Sprintf(`path:"./%s" AND %s`, dir, q))
+		if err != nil || len(hits) == 0 {
+			t.Fatalf("%s: %+v %v", q, hits, err)
 		}
 
-		for _, h := range res.Hits {
+		for _, h := range hits {
 			if h.Favorite != strings.HasSuffix(h.Path, "/plan.md") {
 				t.Errorf("%s: %s a favorite: %v", q, h.Path, h.Favorite)
 			}
@@ -353,13 +375,17 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		}
 	}
 
+	if !graph {
+		return
+	}
+
 	if _, err := c.Search(t.Context(), &personal, Query{KQL: "(mediatype:document", Size: 1}); !errors.Is(err, ErrBadQuery) || !strings.Contains(err.Error(), "invalid query syntax") {
 		t.Errorf("a broken query: %v", err)
 	}
 
 	files := fmt.Sprintf(`path:"./%s" AND mediatype:file`, dir)
 
-	res, err = c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{
+	res, err := c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{
 		{Field: "mimeType", SortBy: "keyAsString"},
 		{Field: "size", Metric: "sum"},
 		{Field: "lastModifiedDateTime", Ranges: []Range{{From: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, {To: "2000-01-01T00:00:00Z"}}},
@@ -1199,8 +1225,7 @@ func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 	deadline := time.Now().Add(60 * time.Second)
 
 	for {
-		res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`content:%q`, word), Size: 5})
-		hits := res.Hits
+		hits, err := c.SearchDAV(t.Context(), &personal, fmt.Sprintf(`content:%q`, word), 5)
 		if err != nil {
 			t.Fatal(err)
 		}
