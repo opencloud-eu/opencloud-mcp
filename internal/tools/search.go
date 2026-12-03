@@ -135,12 +135,13 @@ type (
 	}
 
 	// found is the structured answer; the aggregations nest to any depth, which an output schema
-	// cannot say, so they go as they are.
+	// cannot say, so they go as they are. A field of any needs its description: without one its
+	// schema is true, and clients on the TypeScript SDK drop every tool over it.
 	found struct {
 		Query        string          `json:"query"`
 		Total        int64           `json:"total"`
 		Hits         []opencloud.Hit `json:"hits"`
-		Aggregations any             `json:"aggregations,omitempty"`
+		Aggregations any             `json:"aggregations,omitempty" jsonschema:"the buckets and metrics of the aggregations asked for"`
 	}
 )
 
