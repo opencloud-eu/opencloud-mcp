@@ -10,6 +10,10 @@
 
 - feat!: seed the demo, search by webdav unless --graph-search [[#33](https://github.com/opencloud-eu/opencloud-mcp/pull/33)]
 
+### 🐛 Bug Fixes
+
+- fix: give the aggregations of search's output a schema object [[#37](https://github.com/opencloud-eu/opencloud-mcp/pull/37)]
+
 ### 📈 Enhancement
 
 - feat: graph search with aggregations [[#20](https://github.com/opencloud-eu/opencloud-mcp/pull/20)]
