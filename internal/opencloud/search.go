@@ -105,7 +105,7 @@ type Bucket struct {
 // music server use, which hands the KQL to the search service with a scope term for the space, and
 // answers the hits with their facets and the aggregations; a query the service refuses is ErrBadQuery,
 // a request it refuses for anything else, like an aggregation's field, ErrBadSearch, an OpenCloud
-// without the route, like 9.0.0, ErrNoGraphSearch.
+// without the route, like 9.2.0, ErrNoGraphSearch.
 func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error) {
 	kql := strings.TrimSpace(q.KQL)
 	if kql == "" {
@@ -165,7 +165,7 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 			return Result{}, c.refused()
 		case http.StatusNotFound:
 			// the route answers no 404 of its own, an unknown space is a scope that matches nothing
-			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which came after 9.0.0")
+			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which no release has yet")
 		default:
 			return Result{}, fmt.Errorf("searching %s: %w", where, err)
 		}

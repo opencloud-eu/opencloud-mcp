@@ -49,18 +49,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.noGraph {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.graphSearch {
 		t.Errorf("per request %+v %v", cfg, err)
 	}
 
-	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envNoGraph: "true"})
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envGraph: "true"})
 
-	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.noGraph {
-		t.Errorf("no graph search by env %+v %v", cfg, err)
+	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.graphSearch {
+		t.Errorf("graph search by env %+v %v", cfg, err)
 	}
 
-	if cfg, err = configure([]string{"--no-graph-search=false"}, e, io.Discard); err != nil || cfg.noGraph {
-		t.Errorf("graph search by flag over env %+v %v", cfg, err)
+	if cfg, err = configure([]string{"--graph-search=false"}, e, io.Discard); err != nil || cfg.graphSearch {
+		t.Errorf("no graph search by flag over env %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envToolsets: "trash", envReadOnly: "true"})
@@ -76,6 +76,13 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	cfg, err = configure([]string{"--listen", ":8090", "--oidc-exchange-scope", "openid"}, e, io.Discard)
 	if err != nil || cfg.oidc.ExchangeAudience != "web" || cfg.oidc.ExchangeScope != "openid" {
 		t.Errorf("exchange %+v %v", cfg.oidc, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envScopes: " openid  profile email groups "})
+
+	cfg, err = configure([]string{"--listen", ":8090"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.oidc.Scopes, []string{"openid", "profile", "email", "groups"}) {
+		t.Errorf("scopes %+v %v", cfg.oidc, err)
 	}
 }
 
@@ -174,7 +181,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
-		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envNoGraph: "sometimes"}), `OPENCLOUD_MCP_NO_GRAPH_SEARCH is "sometimes"`},
+		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envGraph: "sometimes"}), `OPENCLOUD_MCP_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":0", "--oidc-exchange-audience", "web"}, with(nil, nil), "needs all of"},
@@ -446,6 +453,32 @@ func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
 	if prm.Resource != s.url+"/mcp" || len(prm.AuthorizationServers) != 1 || prm.AuthorizationServers[0] != iss.URL ||
 		strings.Join(prm.ScopesSupported, " ") != "openid profile email" {
 		t.Errorf("metadata %+v", prm)
+	}
+}
+
+// OpenCloud sets a person's groups to the token's at sign-in, so a client must ask for them
+func TestTheMetadataOffersTheConfiguredScopes(t *testing.T) {
+	iss := issuer(t)
+	cfg := oidcConfig(iss)
+	cfg.oidc.Scopes = []string{"openid", "profile", "email", "groups"}
+	s := start(t, cfg, trust(iss))
+
+	meta, err := http.Get(s.url + "/.well-known/oauth-protected-resource")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer meta.Body.Close()
+
+	var prm struct {
+		ScopesSupported []string `json:"scopes_supported"`
+	}
+
+	if err := json.NewDecoder(meta.Body).Decode(&prm); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Join(prm.ScopesSupported, " ") != "openid profile email groups" {
+		t.Errorf("scopes %v", prm.ScopesSupported)
 	}
 }
 

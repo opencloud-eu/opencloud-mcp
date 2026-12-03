@@ -18,7 +18,16 @@ request to the next, so there is no session to bind a user to.
 | a token the provider will not exchange              | `401`                                                                                               |
 
 The protected resource metadata (RFC 9728) is at `/.well-known/oauth-protected-resource`: the
-resource, the provider as authorization server, and the scopes `openid profile email`.
+resource, the provider as authorization server, and the scopes of `--oidc-scopes`.
+
+### Scopes
+
+An MCP client asks the provider for the scopes the metadata names, and the exchanged token keeps
+them, so they must bring every claim OpenCloud reads: the same as OpenCloud's `WEB_OIDC_SCOPE`,
+`openid profile email` by default. With `PROXY_AUTOPROVISION_ACCOUNTS` OpenCloud sets a person's
+groups to the token's `groups` claim at every sign-in (`PROXY_AUTOPROVISION_CLAIM_GROUPS`), so a
+token without it takes them out of every group; there `--oidc-scopes` needs the scope that brings
+the claim, like `openid profile email groups`.
 
 OpenCloud's proxy takes a bearer token from its configured issuer: it checks the JWT's signature,
 its audience when `PROXY_OIDC_AUDIENCES` is set, and then asks the userinfo endpoint who it is
