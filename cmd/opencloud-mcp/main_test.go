@@ -77,6 +77,13 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	if err != nil || cfg.oidc.ExchangeAudience != "web" || cfg.oidc.ExchangeScope != "openid" {
 		t.Errorf("exchange %+v %v", cfg.oidc, err)
 	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envScopes: " openid  profile email groups "})
+
+	cfg, err = configure([]string{"--listen", ":8090"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.oidc.Scopes, []string{"openid", "profile", "email", "groups"}) {
+		t.Errorf("scopes %+v %v", cfg.oidc, err)
+	}
 }
 
 func TestTheSecretsAreNeverFlags(t *testing.T) {
@@ -446,6 +453,32 @@ func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
 	if prm.Resource != s.url+"/mcp" || len(prm.AuthorizationServers) != 1 || prm.AuthorizationServers[0] != iss.URL ||
 		strings.Join(prm.ScopesSupported, " ") != "openid profile email" {
 		t.Errorf("metadata %+v", prm)
+	}
+}
+
+// OpenCloud sets a person's groups to the token's at sign-in, so a client must ask for them
+func TestTheMetadataOffersTheConfiguredScopes(t *testing.T) {
+	iss := issuer(t)
+	cfg := oidcConfig(iss)
+	cfg.oidc.Scopes = []string{"openid", "profile", "email", "groups"}
+	s := start(t, cfg, trust(iss))
+
+	meta, err := http.Get(s.url + "/.well-known/oauth-protected-resource")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer meta.Body.Close()
+
+	var prm struct {
+		ScopesSupported []string `json:"scopes_supported"`
+	}
+
+	if err := json.NewDecoder(meta.Body).Decode(&prm); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Join(prm.ScopesSupported, " ") != "openid profile email groups" {
+		t.Errorf("scopes %v", prm.ScopesSupported)
 	}
 }
 

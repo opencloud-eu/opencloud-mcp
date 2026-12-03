@@ -90,7 +90,10 @@ a folder per space:
 | Archive 2025 | alice manages                                               | a disabled space                                                    |
 
 Every project space has a readme and an image. alice is a space admin, who may create project
-spaces; bob is in the group Support, alice and carol in Engineering. alice's personal space has
+spaces; bob is in the group Support, alice and carol in Engineering. The groups are Rauthy's too:
+OpenCloud sets a person's groups to the `groups` claim at every sign-in by OpenID Connect, so a
+group only the seed knows loses its members, and the server asks for the scope `groups` with
+`OPENCLOUD_MCP_OIDC_SCOPES` ([Sign-in](sign-in.md#scopes)). alice's personal space has
 notes, a to-do list, `trip-lisbon/` shared with bob, `old-draft.md` in the trash, and her
 favorites `todo.md` and Handbook's `guides/onboarding.md`; bob shares his `support-handover.md`
 with her, which she finds in her notifications. A space that is there already is left
@@ -105,5 +108,6 @@ docker compose up opencloud app-tokens
 OPENCLOUD_URL=http://cloud.localhost OPENCLOUD_MCP_OIDC_ISSUER=http://id.localhost/auth/v1/ \
 OPENCLOUD_MCP_RESOURCE=http://mcp.localhost:9202/mcp OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp \
 OPENCLOUD_MCP_OIDC_CLIENT_SECRET=local-compose-opencloud-mcp-client-secret-that-is-64-characters- \
+OPENCLOUD_MCP_OIDC_SCOPES='openid profile email groups' \
   go run ./cmd/opencloud-mcp --listen 127.0.0.1:9202
 ```
