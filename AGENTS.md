@@ -35,6 +35,10 @@ older than the config.
   handled in the client, with a one-line comment saying what OpenCloud answers.
 - A new tool goes into the `kinds` map of `internal/tools/tools_test.go` and the tables of
   `docs/tools.md`; its annotations (`readOnly`, `adds`, `changes`) decide `--read-only`.
+- A change of a tool's name, description or schema needs `go test ./internal/tools -run
+  TestTheClientsOnTheTypeScriptSDKGetTheToolList -update`: `src/tools.test.js` parses the tool
+  lists of `testdata/tools` with both TypeScript SDKs of MCP, which refuse what the Go SDK takes
+  (a schema `true`, from a field of `any` without a description, drops every tool in LibreChat).
 - goconst makes a string used three times a constant; gocyclo stops at 35.
 - App tokens are words with spaces: quote them in the shell.
 

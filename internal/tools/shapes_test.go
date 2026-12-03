@@ -18,7 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var update = flag.Bool("update", false, "write the results the views are tested with into testdata/views")
+var update = flag.Bool("update", false, "write the results the views are tested with into testdata/views, and the tool lists into testdata/tools")
 
 // shapes holds a result of every tool with a view, as the host hands it to the view; the tests of
 // the views in ui/src read them, so a change of a result's shape reaches them
@@ -244,6 +244,48 @@ func TestTheViewsGetTheResultsOfTheirTools(t *testing.T) {
 		if was, err := os.ReadFile(file); err != nil || !bytes.Equal(was, out) {
 			t.Errorf("the result of %s is not the one the views are tested with in %s; go test ./internal/tools -run %s -update writes it",
 				name, file, t.Name())
+		}
+	}
+}
+
+// toolLists holds the tool list of the server, searching by WebDAV and by LibreGraph; tools.test.js in
+// ui/src parses them with both TypeScript SDKs of MCP, which the Go SDK of these tests does not
+// stand in for
+const toolLists = "testdata/tools"
+
+func TestTheClientsOnTheTypeScriptSDKGetTheToolList(t *testing.T) {
+	webdav, _ := connect(t)
+	graph, _ := connectGraph(t)
+
+	for name, cs := range map[string]*mcp.ClientSession{"webdav": webdav, "graph": graph} {
+		res, err := cs.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out = append(fakeURL.ReplaceAll(out, []byte("https://cloud.example.com")), '\n')
+
+		file := filepath.Join(toolLists, name+".json")
+		if *update {
+			if err := os.MkdirAll(toolLists, 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(file, out, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			continue
+		}
+
+		if was, err := os.ReadFile(file); err != nil || !bytes.Equal(was, out) {
+			t.Errorf("the tool list is not the one the TypeScript SDKs are tested with in %s; go test ./internal/tools -run %s -update writes it",
+				file, t.Name())
 		}
 	}
 }
