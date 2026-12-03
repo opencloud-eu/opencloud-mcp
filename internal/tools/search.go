@@ -43,8 +43,8 @@ func (t *tools) searchTools(s *mcp.Server) {
 		Annotations: readOnly("Search"),
 	}
 
-	// an OpenCloud without LibreGraph's search, like 9.0.0, is searched by WebDAV, with the filters only
-	if t.noGraphSearch {
+	// without LibreGraph's search, which no release has yet, search goes by WebDAV, with the filters only
+	if !t.graphSearch {
 		tool.Description += "."
 		add(t, s, tool, t.searchDAV)
 
@@ -295,7 +295,7 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	case errors.Is(err, opencloud.ErrBadSearch) && len(page.Aggregations) > 0:
 		return nil, found{}, fmt.Errorf("%w. %s", err, aggregationFields)
 	case errors.Is(err, opencloud.ErrNoGraphSearch):
-		return nil, found{}, fmt.Errorf("%w; the MCP server is to be started with --no-graph-search for it", err)
+		return nil, found{}, fmt.Errorf("%w; the MCP server is to be started without --graph-search for it", err)
 	case err != nil:
 		return nil, found{}, err
 	}
@@ -352,9 +352,9 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	return text(b.String()), out, nil
 }
 
-// run is the search by LibreGraph, or by WebDAV with noGraphSearch, which counts only the hits it returns.
+// run is the search by LibreGraph with graphSearch, or by WebDAV, which counts only the hits it returns.
 func (t *tools) run(ctx context.Context, c *opencloud.Client, in *opencloud.Space, page opencloud.Query) (opencloud.Result, error) {
-	if !t.noGraphSearch {
+	if t.graphSearch {
 		return c.Search(ctx, in, page)
 	}
 

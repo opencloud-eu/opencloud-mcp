@@ -17,7 +17,7 @@
 | `--watch-interval` | `OPENCLOUD_MCP_WATCH_INTERVAL`     | how often an open subscription looks for changes, `5s` by default                |
 | `--toolsets`       | `OPENCLOUD_MCP_TOOLSETS`           | the groups of tools to offer, comma separated, all by default; see [Tools](tools.md) |
 | `--read-only`      | `OPENCLOUD_MCP_READ_ONLY`          | offer only the tools that change nothing                                         |
-| `--no-graph-search` | `OPENCLOUD_MCP_NO_GRAPH_SEARCH`   | search by WebDAV instead of LibreGraph, for OpenCloud 9.0.x; see [Search](tools.md#search) |
+| `--graph-search`   | `OPENCLOUD_MCP_GRAPH_SEARCH`       | search by LibreGraph instead of WebDAV, for an OpenCloud that has it, which no release has yet; see [Search](tools.md#search) |
 
 A flag wins over its environment variable. No token or secret is ever logged or printed.
 

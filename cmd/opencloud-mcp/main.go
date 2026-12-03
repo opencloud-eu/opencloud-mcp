@@ -49,20 +49,20 @@ const (
 	envInterval     = "OPENCLOUD_MCP_WATCH_INTERVAL"
 	envToolsets     = "OPENCLOUD_MCP_TOOLSETS"
 	envReadOnly     = "OPENCLOUD_MCP_READ_ONLY"
-	envNoGraph      = "OPENCLOUD_MCP_NO_GRAPH_SEARCH"
+	envGraph        = "OPENCLOUD_MCP_GRAPH_SEARCH"
 )
 
 type config struct {
-	cloud    opencloud.Config
-	user     string
-	token    opencloud.Secret
-	listen   string
-	oidc     signin.OIDCConfig
-	interval time.Duration
-	toolsets []string
-	readOnly bool
-	noGraph  bool
-	version  bool
+	cloud       opencloud.Config
+	user        string
+	token       opencloud.Secret
+	listen      string
+	oidc        signin.OIDCConfig
+	interval    time.Duration
+	toolsets    []string
+	readOnly    bool
+	graphSearch bool
+	version     bool
 }
 
 // perRequest says whether each HTTP request signs in on its own, with no user configured.
@@ -109,7 +109,7 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 		return cfg, err
 	}
 
-	noGraph, err := envBool(getenv, envNoGraph)
+	graphSearch, err := envBool(getenv, envGraph)
 	if err != nil {
 		return cfg, err
 	}
@@ -138,8 +138,8 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 	fs.DurationVar(&cfg.interval, "watch-interval", interval, "how often an open subscription looks at the spaces for changes (env "+envInterval+")")
 	fs.StringVar(&toolsets, "toolsets", getenv(envToolsets), "the groups of tools to offer, comma separated, all when empty: "+strings.Join(tools.Toolsets, ", ")+" (env "+envToolsets+")")
 	fs.BoolVar(&cfg.readOnly, "read-only", readOnly, "offer only the tools that change nothing (env "+envReadOnly+")")
-	fs.BoolVar(&cfg.noGraph, "no-graph-search", noGraph, "search by WebDAV instead of LibreGraph, for an OpenCloud without LibreGraph's search like 9.0.0; "+
-		"search then offers no order, paging, facets or aggregations (env "+envNoGraph+")")
+	fs.BoolVar(&cfg.graphSearch, "graph-search", graphSearch, "search by LibreGraph instead of WebDAV, with order, paging, facets and aggregations, "+
+		"for an OpenCloud with LibreGraph's search, which no release has yet (env "+envGraph+")")
 	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
 	fs.Usage = func() {
 		fmt.Fprintf(out, "Usage: opencloud-mcp [flags]\n\nThe app token is read from %s only, the client secret from %s only.\n\n", envToken, envClientSecret)
@@ -251,7 +251,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 			return err
 		}
 
-		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
+		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
 		if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -298,7 +298,7 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 		}
 
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
+			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
 		}, opts)
 		// a web page the user visits cannot call the tools from the browser
 		mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(mcpHandler))
@@ -322,7 +322,7 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
+		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
 	}, opts)
 	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(signin.Handler(mcpHandler, in)))
 

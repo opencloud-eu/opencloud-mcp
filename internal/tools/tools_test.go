@@ -32,6 +32,23 @@ func connect(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
 	return cs, fake
 }
 
+// connectGraph is connect on a server that searches by LibreGraph.
+func connectGraph(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
+	t.Helper()
+
+	_, _, fake := connectBoth(t)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sessionWith(t, cloud, "alice", token, Options{GraphSearch: true}), fake
+}
+
 // connectBoth is a session as alice and one as bob on the fake OpenCloud of connect.
 func connectBoth(t *testing.T) (*mcp.ClientSession, *mcp.ClientSession, *opencloudtest.Cloud) {
 	t.Helper()
@@ -280,7 +297,7 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 }
 
 func TestTheAggregationsAreOutlined(t *testing.T) {
-	cs, _ := connect(t)
+	cs, _ := connectGraph(t)
 
 	out, isErr := call(t, cs, "search", map[string]any{
 		"space": "Docs", "query": "restore",
@@ -302,7 +319,7 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 }
 
 func TestTheHitsAreOrderedByAField(t *testing.T) {
-	cs, _ := connect(t)
+	cs, _ := connectGraph(t)
 
 	names := func(descending bool) []string {
 		out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "limit": 200, "sortBy": "name", "descending": descending})
@@ -336,7 +353,7 @@ func TestTheHitsAreOrderedByAField(t *testing.T) {
 }
 
 func TestAnAggregationAloneIsOverEveryFile(t *testing.T) {
-	cs, fake := connect(t)
+	cs, fake := connectGraph(t)
 
 	out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
 	if isErr || !strings.Contains(out, "sum of size: ") || !slices.Equal(fake.Searches(), []string{"mediatype:file"}) {
@@ -364,12 +381,12 @@ func TestWithoutGraphSearchTheSearchGoesByWebDAV(t *testing.T) {
 	}
 
 	// on an OpenCloud without the route the Graph search says how to start the server
-	cs := session(t, cloud, "alice", token)
-	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "--no-graph-search") {
-		t.Errorf("graph search on 9.0.0 %q", out)
+	cs := sessionWith(t, cloud, "alice", token, Options{GraphSearch: true})
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "without --graph-search") {
+		t.Errorf("graph search on 9.2.0 %q", out)
 	}
 
-	cs = sessionWith(t, cloud, "alice", token, Options{NoGraphSearch: true})
+	cs = session(t, cloud, "alice", token)
 
 	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); isErr || out != "restore.md: <mark>restore</mark>\n" {
 		t.Errorf("search %q", out)
