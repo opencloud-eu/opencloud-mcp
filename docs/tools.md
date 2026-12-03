@@ -230,8 +230,8 @@ and starts each under a breadcrumb from Spaces:
 
 | Tool                        | What it shows                                                                                           |
 | --------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `list_spaces`               | the spaces as tiles, personal first, each with its quota                                                |
-| `get_space`                 | a space with its description, its quota as a bar, readme and link                                       |
+| `list_spaces`               | the spaces as tiles, personal first, each with its quota, a disabled one or a vault marked              |
+| `get_space`                 | a space with its description, its quota as a bar, readme and link; a vault marked, no browsing          |
 | `list_folder`               | a folder as a table, folders first, sortable by name, size and change, with tags                        |
 | `get_item`                  | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
 | `search`, `list_favorites`  | the hits as a table, best first, each with its space and folder and the words that matched              |

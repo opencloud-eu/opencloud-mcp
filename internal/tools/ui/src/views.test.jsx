@@ -139,6 +139,18 @@ describe("the browser", () => {
     expect(app.callServerTool.mock.calls[0][0].name).toBe("get_space");
   });
 
+  test("marks a vault and offers no browse of its files", () => {
+    // a project space as list_spaces gives it, made a vault as OpenCloud's web app makes one
+    const { spaces } = results.list_spaces.structuredContent;
+    const vault = { ...spaces.find((s) => s.type === "project"), vault: true };
+    render(<BrowserView app={host()} can={() => true} result={{ spaces: [vault] }} content={[]} again={null} error="" />);
+    expect(screen.getByText(vault.name).nextSibling.textContent).toBe(i18n.t("browser.vault"));
+    cleanup();
+    render(<BrowserView app={host()} can={() => true} result={vault} content={[]} again={null} error="" />);
+    expect(screen.getByRole("status").textContent).toBe(i18n.t("browser.vaultNote"));
+    expect(screen.queryByRole("button", { name: i18n.t("browser.browse") })).toBeNull();
+  });
+
   test("lists a document's folder from its breadcrumb", async () => {
     const app = show("read_file");
     const r = results.read_file.structuredContent;

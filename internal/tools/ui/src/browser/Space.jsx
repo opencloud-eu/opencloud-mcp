@@ -14,7 +14,7 @@ export default function Space({ space, nav }) {
     [t("browser.readme"), space.readme],
     [t("browser.image"), space.image],
   ].filter(([, path]) => path);
-  const browse = !space.disabled && nav.folder(space.id, "");
+  const browse = !space.disabled && !space.vault && nav.folder(space.id, "");
   const open = nav.link(space.link);
 
   return (
@@ -31,6 +31,12 @@ export default function Space({ space, nav }) {
       {space.disabled && (
         <p role="status" className="rounded-lg bg-error-container px-3 py-2 text-on-error-container">
           {t("browser.disabledNote")}
+        </p>
+      )}
+
+      {space.vault && (
+        <p role="status" className="rounded-lg bg-muted px-3 py-2">
+          {t("browser.vaultNote")}
         </p>
       )}
 

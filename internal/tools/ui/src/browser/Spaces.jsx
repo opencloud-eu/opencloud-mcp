@@ -38,7 +38,7 @@ export default function Spaces({ spaces, nav }) {
             <SpaceImage className="h-22" />
             <span className="flex items-start justify-between gap-2">
               <span className="min-w-0 font-semibold wrap-anywhere">{s.name}</span>
-              <Badge variant="secondary">{s.disabled ? t("browser.disabled") : s.kind}</Badge>
+              <Badge variant="secondary">{s.disabled ? t("browser.disabled") : s.vault ? t("browser.vault") : s.kind}</Badge>
             </span>
             {s.description && <span className="text-sm text-muted-foreground">{s.description}</span>}
             {s.use && !s.disabled && <Quota use={s.use} className="mt-auto text-xs text-muted-foreground" />}

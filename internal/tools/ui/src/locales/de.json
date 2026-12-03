@@ -40,6 +40,8 @@
     "noSpaces": "Du siehst keine Spaces.",
     "disabled": "Deaktiviert",
     "disabledNote": "Deaktiviert: seine Mitglieder haben keinen Zugriff, bis er wiederhergestellt ist.",
+    "vault": "Tresor",
+    "vaultNote": "Ein Tresor: Ende-zu-Ende verschlüsselt, seine Dateien öffnen sich nur in der Web-App von OpenCloud.",
     "quota": "Speicher",
     "readme": "Readme",
     "image": "Bild",

@@ -40,6 +40,8 @@
     "noSpaces": "You see no spaces.",
     "disabled": "Disabled",
     "disabledNote": "Disabled: its members have no access until it is restored.",
+    "vault": "Vault",
+    "vaultNote": "A vault: encrypted end to end, its files open only in OpenCloud's web app.",
     "quota": "Quota",
     "readme": "Readme",
     "image": "Image",
