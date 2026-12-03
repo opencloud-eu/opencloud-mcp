@@ -27,3 +27,6 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.51.0 // indirect
 )
+
+// the head of ledongthuc/pdf#61, unmerged: a font's ToUnicode before its encoding
+replace github.com/ledongthuc/pdf => github.com/ajroetker/pdf v0.0.0-20261020222828-2a3071457411

@@ -54,6 +54,10 @@ linters:
       sort: true
     gocyclo:
       min-complexity: 35
+    gomoddirectives:
+      # the fork of an unmerged fix, see go.mod
+      replace-allow-list:
+        - github.com/ledongthuc/pdf
     interfacebloat:
       max: 15
   exclusions:
