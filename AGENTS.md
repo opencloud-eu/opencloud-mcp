@@ -52,6 +52,8 @@ Then `mise run demo:reset`, `mise run demo` and, beside it, `mise run test:live`
 
 The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they move together. CI
 takes Go and golangci-lint from `mise.toml` too, through the `jdxcode/mise` image of `.woodpecker/`.
+The `go` line of `go.mod` stays out of this: it is the least Go the dependencies need, and `go get`
+and `go mod tidy` raise it with them, so it is never moved by hand.
 
 ## CI and releases
 
