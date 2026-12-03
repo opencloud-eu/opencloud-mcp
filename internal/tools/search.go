@@ -94,7 +94,7 @@ type (
 	aggregation struct {
 		Field           string  `json:"field" jsonschema:"the field to group by or to measure, spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges"`
 		Metric          string  `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes"`
-		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out"`
+		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out, and every range of ranges"`
 		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
 		Descending      bool    `json:"descending,omitempty" jsonschema:"the largest first"`
 		MinimumCount    int     `json:"minimumCount,omitempty" jsonschema:"leave out buckets with fewer matches"`
@@ -204,7 +204,7 @@ func (in filters) filter() (kql.Filter, error) {
 }
 
 func (a aggregation) option() opencloud.Aggregation {
-	o := opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+	o := opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
 	for _, s := range a.SubAggregations {
 		o.Sub = append(o.Sub, s.option())
 	}
@@ -213,7 +213,7 @@ func (a aggregation) option() opencloud.Aggregation {
 }
 
 func (a inner) option() opencloud.Aggregation {
-	o := opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+	o := opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
 	for _, s := range a.SubAggregations {
 		o.Sub = append(o.Sub, s.option())
 	}
@@ -222,7 +222,17 @@ func (a inner) option() opencloud.Aggregation {
 }
 
 func (a leaf) option() opencloud.Aggregation {
-	return opencloud.Aggregation{Field: a.Field, Size: a.Size, SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+	return opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+}
+
+// buckets is how many buckets to ask for: OpenCloud answers all of them when none is named, so
+// the buckets by value are held to 10; ranges and a metric are as many as they are.
+func buckets(size int, ranges []span, metric string) int {
+	if size <= 0 && len(ranges) == 0 && metric == "" {
+		return 10
+	}
+
+	return size
 }
 
 func spans(in []span) []opencloud.Range {

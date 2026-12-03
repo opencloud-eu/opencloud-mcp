@@ -55,7 +55,7 @@ it there, like a viewer writing.
 | `delete_item`     | changes | WebDAV | deletes into the trash                                                                               |
 | `add_favorite`    | adds    | Graph  | marks a favorite                                                                                     |
 | `remove_favorite` | changes | Graph  | unmarks a favorite                                                                                   |
-| `list_favorites`  | reads   | WebDAV | the user's favorites, in one space or all                                                            |
+| `list_favorites`  | reads   | Graph  | the user's favorites, in one space or all                                                            |
 | `preview_image`   | reads   | WebDAV | an image or a document as a picture that fits a box, 512 pixels by default                           |
 
 ## Documents and search
@@ -215,7 +215,8 @@ not sortable); an OpenCloud before opencloud-eu/opencloud#3298 refuses any order
 `aggregations` ask for counts or measures over everything the query matches, besides the hits
 or instead of them (`limit` left out gives none then). An aggregation names a field and is one of
 
-- buckets by value: `{"field": "audio.artist", "size": 10}`, the most frequent first, or by
+- buckets by value: `{"field": "audio.artist", "size": 10}`, the most frequent first and 10 of
+  them when `size` is left out, or by
   `sortBy` `keyAsString` or `keyAsNumber`, `descending` or not, `minimumCount` dropping the rare
 - buckets by `ranges`: `{"field": "photo.takenDateTime", "ranges": [{"from": "2026-01-01T00:00:00Z", "to": "2026-02-01T00:00:00Z"}]}`,
   bounds as numbers or RFC 3339 dates, from inclusive to exclusive, an empty bound open
