@@ -1,10 +1,14 @@
 # Changelog
 
-## [0.3.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v0.3.0) - 2026-12-03
+## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-03
 
 ### ❤️ Thanks to all contributors! ❤️
 
-@Marceltov, @dschmidt
+@Marceltov, @dschmidt, @fschade
+
+### 💥 Breaking changes
+
+- feat!: seed the demo, search by webdav unless --graph-search [[#33](https://github.com/opencloud-eu/opencloud-mcp/pull/33)]
 
 ### 📈 Enhancement
 
