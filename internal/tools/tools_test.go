@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"maps"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -297,6 +298,40 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "limit": 5, "sortBy": "name", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
 	if isErr || !strings.HasPrefix(out, "restore.md") || !strings.Contains(out, "\nsum of size: ") {
 		t.Errorf("hits and aggregations %q", out)
+	}
+}
+
+func TestTheHitsAreOrderedByAField(t *testing.T) {
+	cs, _ := connect(t)
+
+	names := func(descending bool) []string {
+		out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "limit": 200, "sortBy": "name", "descending": descending})
+		if isErr {
+			t.Fatalf("ordered by name %q", out)
+		}
+
+		var got []string
+		for line := range strings.Lines(out) {
+			name, _, _ := strings.Cut(path.Base(strings.TrimSpace(line)), ":")
+			got = append(got, name)
+		}
+
+		return got
+	}
+
+	up, down := names(false), names(true)
+	if len(up) < 2 || !slices.IsSorted(up) {
+		t.Errorf("by name %q", up)
+	}
+
+	slices.Reverse(down)
+
+	if !slices.Equal(up, down) {
+		t.Errorf("by name descending %q, ascending %q", down, up)
+	}
+
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "sortBy": "mtime"}); !isErr || !strings.Contains(out, "not sortable") {
+		t.Errorf("ordered by mtime %q", out)
 	}
 }
 

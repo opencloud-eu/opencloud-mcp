@@ -204,10 +204,13 @@ on both of its engines, bleve and OpenSearch, joined by `AND`:
 | `largerThan`, `smallerThan`       | `size>1000`, `size<1000`                                       |
 | `favorites`                       | `is:favorite`, which the service makes the user's favorites    |
 
-`sortBy` and `descending` order the hits by a field, like `mtime`, `size`, `photo.takenDateTime` or
-`audio.year`; `offset` and `limit` page through them. Each hit carries the facets OpenCloud
-extracted from the file: `audio` (artist, album, title, genre, year, duration), `photo` (camera,
-exposure, when it was taken), `image` (width, height) and `location`.
+`sortBy` and `descending` order the hits by a field spelled like the property of a hit: `name`,
+`size`, `mimeType`, `lastModifiedDateTime`, or any single-valued property of a facet as
+`facet.property`, like `photo.takenDateTime`, `audio.year` or `image.width` (`mtime` is refused as
+not sortable); an OpenCloud before opencloud-eu/opencloud#3298 refuses any order. `offset` and
+`limit` page through them. Each hit carries the facets OpenCloud extracted from the file: `audio`
+(artist, album, title, genre, year, duration), `photo` (camera, exposure, when it was taken),
+`image` (width, height) and `location`.
 
 `aggregations` ask for counts or measures over everything the query matches, besides the hits
 or instead of them (`limit` left out gives none then). An aggregation names a field and is one of
@@ -222,8 +225,9 @@ and may carry `subAggregations` within each bucket, three levels deep: the artis
 their albums, each with the sum of its duration. The answer is an outline in the text and the
 aggregations as they come in the structured content. A field is spelled like the property of a
 hit, not like the query's field: `name`, `size`, `mimeType`, `lastModifiedDateTime`,
-`@libre.graph.tags` and the facets' `audio.*`, `photo.*` and `image.*`; `mediatype` and `mtime`
-are refused as unknown. A date field, `lastModifiedDateTime` or `photo.takenDateTime`, is
+`@libre.graph.tags`, and any property of a facet as `facet.property`, of `audio`, `photo`, `image`
+and `location`, like `audio.artist` or `photo.cameraModel`; `mediatype`, `mtime` and a property no
+facet has are refused as unknown. A date field, `lastModifiedDateTime` or `photo.takenDateTime`, is
 aggregated by `ranges` only.
 
 A search that names nothing to look for is refused, unless it asks for aggregations: those are

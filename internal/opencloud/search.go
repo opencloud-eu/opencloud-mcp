@@ -53,7 +53,7 @@ type Query struct {
 	Aggregations []Aggregation
 }
 
-// Sort orders the hits by a field, like photo.takenDateTime or audio.year.
+// Sort orders the hits by a field spelled like the property of a hit, like lastModifiedDateTime or audio.year.
 type Sort struct {
 	Field      string
 	Descending bool
@@ -158,6 +158,9 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 			}
 
 			return Result{}, fail(ErrBadSearch, "OpenCloud refused the search: %s", reason(err))
+		case http.StatusNotImplemented:
+			// an OpenCloud before opencloud-eu/opencloud#3298 answers "sortProperties is not supported yet"
+			return Result{}, fail(ErrBadSearch, "OpenCloud refused the search: %s", reason(err))
 		case http.StatusUnauthorized:
 			return Result{}, c.refused()
 		case http.StatusNotFound:
@@ -213,11 +216,13 @@ func option(a Aggregation) libregraph.AggregationOption {
 		o.LibreGraphMetricDefinition = &libregraph.MetricDefinition{Kind: a.Metric}
 	case a.SortBy != "" || a.Descending || a.MinimumCount > 0 || len(a.Ranges) > 0:
 		bd := libregraph.BucketDefinition{SortBy: a.SortBy}
+
+		// OpenCloud orders by count ascending once a definition names it; the most frequent first
+		// is what it does without one
 		if bd.SortBy == "" {
 			bd.SortBy = "count"
-		}
-
-		if a.Descending {
+			bd.IsDescending = new(true)
+		} else if a.Descending {
 			bd.IsDescending = new(true)
 		}
 

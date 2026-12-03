@@ -891,8 +891,12 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			Query struct {
 				QueryString string `json:"queryString"`
 			} `json:"query"`
-			From         int           `json:"from"`
-			Size         int           `json:"size"`
+			From int `json:"from"`
+			Size int `json:"size"`
+			Sort []struct {
+				Name       string `json:"name"`
+				Descending bool   `json:"isDescending"`
+			} `json:"sortProperties"`
 			Aggregations []aggregation `json:"aggregations"`
 		} `json:"requests"`
 	}
@@ -970,6 +974,34 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 
 			return
 		}
+	}
+
+	for _, by := range req.Sort {
+		var less func(a, b result) int
+
+		switch by.Name {
+		case keyName:
+			less = func(a, b result) int { return strings.Compare(path.Base(a.path), path.Base(b.path)) }
+		case keySize:
+			less = func(a, b result) int { return cmp.Compare(a.size, b.size) }
+		default:
+			// a facet's field orders nothing here, the fake's files have none
+			if strings.Contains(by.Name, ".") {
+				continue
+			}
+
+			graphError(w, http.StatusBadRequest, fmt.Sprintf("field %q is not sortable; sortable are scalar hit fields such as name, size, lastModifiedDateTime, mimeType or photo.takenDateTime", by.Name))
+
+			return
+		}
+
+		slices.SortStableFunc(m.hits, func(a, b result) int {
+			if by.Descending {
+				return less(b, a)
+			}
+
+			return less(a, b)
+		})
 	}
 
 	hits := make([]map[string]any, 0, len(m.hits))

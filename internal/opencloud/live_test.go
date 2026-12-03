@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -392,6 +393,39 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 	for _, a := range []Aggregation{{Field: "mediatype"}, {Field: "mtime"}, {Field: "lastModifiedDateTime"}, {Field: "photo.takenDateTime"}, {Field: "name", Metric: "sum"}} {
 		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{a}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), a.Field) {
 			t.Errorf("the aggregation %+v: %v", a, err)
+		}
+	}
+
+	order := func(by Sort) []string {
+		res, err := c.Search(t.Context(), &personal, Query{KQL: files, Size: 50, Sort: []Sort{by}})
+		if err != nil {
+			t.Fatalf("ordered by %+v: %v", by, err)
+		}
+
+		var got []string
+		for _, h := range res.Hits {
+			got = append(got, path.Base(h.Path))
+		}
+
+		return got
+	}
+
+	// an OpenCloud before opencloud-eu/opencloud#3298 orders no hits
+	if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Size: 1, Sort: []Sort{{Field: "size"}}}); err != nil && strings.Contains(err.Error(), "sortProperties is not supported yet") {
+		if !errors.Is(err, ErrBadSearch) {
+			t.Errorf("an order where there is none: %v", err)
+		}
+	} else {
+		if got := order(Sort{Field: "size", Descending: true}); !slices.Equal(got, []string{"budget.txt", "plan.md", "old.txt"}) {
+			t.Errorf("the largest first %q", got)
+		}
+
+		if got := order(Sort{Field: "name"}); !slices.Equal(got, []string{"budget.txt", "old.txt", "plan.md"}) {
+			t.Errorf("by name %q", got)
+		}
+
+		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Size: 1, Sort: []Sort{{Field: "mtime"}}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), "not sortable") {
+			t.Errorf("ordered by mtime: %v", err)
 		}
 	}
 

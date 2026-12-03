@@ -78,7 +78,7 @@ type (
 		filters
 		Limit        int           `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out, and none when aggregations are asked for"`
 		Offset       int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
-		SortBy       string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, like name, mtime, size, photo.takenDateTime or audio.year; by relevance when left out"`
+		SortBy       string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, spelled like the property of a hit (not like the query's field): name, size, mimeType, lastModifiedDateTime, or any single-valued property of a facet as facet.property, like photo.takenDateTime, audio.year or image.width; by relevance when left out"`
 		Descending   bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
 		Aggregations []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration"`
 	}
@@ -92,7 +92,7 @@ type (
 	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
 	// them: artist, then album, then the sum of the duration.
 	aggregation struct {
-		Field           string  `json:"field" jsonschema:"the field to group by or to measure, spelled like the property of a hit (not like the query's field): audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel, mimeType, name, size, @libre.graph.tags; the date fields lastModifiedDateTime and photo.takenDateTime only with ranges"`
+		Field           string  `json:"field" jsonschema:"the field to group by or to measure, spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges"`
 		Metric          string  `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes"`
 		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out"`
 		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
@@ -378,7 +378,7 @@ func facets(b *strings.Builder, in []opencloud.Facet, indent string) {
 }
 
 const aggregationFields = "An aggregation's field is spelled like the property of a hit: name, size, mimeType, " +
-	"lastModifiedDateTime, @libre.graph.tags, and the facets' like audio.artist or photo.cameraModel; " +
+	"lastModifiedDateTime, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist or photo.cameraModel; " +
 	"a date field like lastModifiedDateTime or photo.takenDateTime takes ranges"
 
 // withExamples is a refused query's error with the report's examples of the fields it uses.
