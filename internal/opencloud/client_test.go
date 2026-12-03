@@ -275,9 +275,77 @@ func TestASearchResultOfAnotherSpaceIsDropped(t *testing.T) {
 		"/dav/spaces/" + driveID:                                           "",
 		"/dav/spaces/" + driveID + "/../other/z.md":                        "",
 	} {
-		got, ok := inSpace(href, driveID)
+		got, ok := inSpace(href, Space{ID: driveID})
 		if got != want || ok != (want != "") {
 			t.Errorf("%s: %q %v", href, got, ok)
+		}
+	}
+}
+
+func TestAFolderSharedWithAnotherIsWorkedIn(t *testing.T) {
+	fake := opencloudtest.New("alice", token)
+	fake.Account("bob", "bob-"+token)
+
+	// ItemByID takes an id of OpenCloud's, <storage>$<space>!<node>
+	if err := fake.Space("alice$personal", "Alice", "personal", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	url := srv.URL
+
+	cloud, err := New(Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob, err := cloud.AppToken("bob", Secret("bob-"+token))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sharedFolderIsWorkedIn(t, client(t, url, token), bob)
+}
+
+// OpenCloud names a hit in a folder shared with the user <storage>!<share>, without the space of
+// the mountpoint's id <storage>$<space>!<share>.
+func TestASearchResultInASharedFolderIsTheMountpoints(t *testing.T) {
+	mount := Space{ID: "a0ca$a0ca!f394:eaaa:3d40", Type: "mountpoint", shared: &sharedFolder{drive: "f394$eaaa", id: "f394$eaaa!fa48", path: "trip"}}
+
+	for href, want := range map[string]string{
+		"/dav/spaces/a0ca%21f394:eaaa:3d40/plan.md":    "plan.md",
+		"/dav/spaces/a0ca!f394:eaaa:3d40/sub/note.md":  "sub/note.md",
+		"/dav/spaces/a0ca!f394:eaaa:9999/plan.md":      "",
+		"/dav/spaces/a0ca$a0ca!f394:eaaa:3d40/plan.md": "",
+		"/dav/spaces/f394$eaaa/trip/plan.md":           "",
+	} {
+		got, ok := inSpace(href, mount)
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: %q %v", href, got, ok)
+		}
+	}
+}
+
+// An item of a shared folder is placed in the mountpoint that shows it, with the path below the folder.
+func TestAnItemOfASharedFolderIsPlacedInTheMountpoint(t *testing.T) {
+	mount := Space{ID: "a0ca$a0ca!f394:eaaa:3d40", Name: "trip", Type: "mountpoint", shared: &sharedFolder{drive: "f394$eaaa", id: "f394$eaaa!fa48", path: "trip"}}
+	spaces := []Space{{ID: driveID, Name: "Docs"}, mount}
+
+	for _, c := range []struct {
+		drive, p, id, space, want string
+		ok                        bool
+	}{
+		{driveID, "a.md", "x", driveID, "a.md", true},
+		{"f394$eaaa", "trip/sub/note.md", "y", mount.ID, "sub/note.md", true},
+		{"f394$eaaa", "trip", "f394$eaaa!fa48", mount.ID, "", true},
+		{"a0ca$a0ca", "", mount.ID, mount.ID, "", true},
+		{"f394$eaaa", "trips/plan.md", "z", "", "", false},
+		{"f394$eaaa", "other/plan.md", "z", "", "", false},
+	} {
+		sp, p, ok := placed(spaces, c.drive, c.p, c.id)
+		if ok != c.ok || sp.ID != c.space || p != c.want {
+			t.Errorf("%s %s: %s %q %v", c.drive, c.p, sp.ID, p, ok)
 		}
 	}
 }

@@ -27,6 +27,8 @@ const (
 	keyParent      = "parentReference"
 	keyCode        = "code"
 	keyMessage     = "message"
+	keyETag        = "eTag"
+	keyDriveType   = "driveType"
 )
 
 // the kinds of items a role is for
@@ -199,6 +201,13 @@ func (c *Cloud) permissions(w http.ResponseWriter, r *http.Request, user string,
 	i := slices.IndexFunc(spaces, func(s *space) bool { return s.id == drive })
 	if i < 0 {
 		graphError(w, http.StatusNotFound, "drive not found")
+
+		return true
+	}
+
+	// as OpenCloud 9.2.0 answers a mountpoint's id
+	if spaces[i].base != nil {
+		graphError(w, http.StatusBadRequest, "unsupported space type")
 
 		return true
 	}
@@ -498,7 +507,7 @@ func (c *Cloud) sharing(w http.ResponseWriter, r *http.Request, user string) boo
 			}
 
 			value = append(value, map[string]any{
-				"id": jail + "!" + g.id, keyName: it[keyName], keyParent: map[string]any{keyDriveID: jail, "driveType": "virtual"},
+				"id": jail + "!" + g.id, keyName: it[keyName], keyParent: map[string]any{keyDriveID: jail, keyDriveType: "virtual"},
 				"remoteItem": remote, "@client.synchronize": g.accepted[user], "@UI.Hidden": g.hidden[user],
 			})
 		}

@@ -730,6 +730,37 @@ func TestAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 	}
 }
 
+// A folder alice shares with bob is a space of his, a mountpoint, in which the tools work by the
+// paths below the folder; it has no trash, so his trash of every space leaves it out.
+func TestAFolderSharedWithBobIsWorkedInByHim(t *testing.T) {
+	alice, bob, _ := connectBoth(t)
+
+	if out, isErr := call(t, alice, "share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"bob"}, "role": "can edit"}); isErr {
+		t.Fatalf("share_item %q", out)
+	}
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_spaces", nil, "Bob (personal, id bob-id)\nguides (mountpoint, id mounts$mounts!share-"},
+		{"read_file", map[string]any{"space": "guides", "path": "install.md"}, "Install with apt install larkspur-agent."},
+		{"write_file", map[string]any{"space": "guides", "path": "notes/bob.md", "content": "# Bob"}, "Wrote notes/bob.md"},
+		{"list_folder", map[string]any{"space": "guides", "path": "notes"}, "bob.md"},
+		{"search", map[string]any{"space": "guides", "query": "larkspur"}, "install.md"},
+		{"list_trash", map[string]any{}, "The trash is empty."},
+	} {
+		if out, isErr := call(t, bob, c.tool, c.args); isErr || !strings.Contains(out, c.want) {
+			t.Errorf("%s: %q", c.tool, out)
+		}
+	}
+
+	if out, isErr := call(t, bob, "list_trash", map[string]any{"space": "guides"}); !isErr || !strings.Contains(out, "no trash of its own") {
+		t.Errorf("the trash of guides %q", out)
+	}
+}
+
 func TestAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 	alice, bob, _ := connectBoth(t)
 

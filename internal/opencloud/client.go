@@ -60,6 +60,37 @@ type Space struct {
 	ETag string `json:"etag,omitempty"`
 	// Disabled is a project space its manager disabled, see DisableSpace.
 	Disabled bool `json:"disabled,omitempty"`
+	// shared is the folder a mountpoint, a folder others share with the user, shows; nil in any
+	// other space
+	shared *sharedFolder
+}
+
+// sharedFolder is a shared folder in its owner's space.
+type sharedFolder struct {
+	// drive is the owner's space, id the folder's, path the folder's path there
+	drive, id, path string
+}
+
+// space is the drive as a Space.
+func space(d libregraph.Drive) Space {
+	root := d.GetRoot()
+	deleted := root.GetDeleted()
+	sp := Space{
+		ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
+		Disabled: deleted.GetState() == "trashed",
+	}
+
+	// a mountpoint's root has no etag, the shared folder's has
+	if r, ok := root.GetRemoteItemOk(); ok && sp.Type == "mountpoint" {
+		drive, _, _ := strings.Cut(r.GetId(), "!")
+		sp.shared = &sharedFolder{drive: drive, id: r.GetId(), path: strings.Trim(r.GetPath(), "/")}
+
+		if sp.ETag == "" {
+			sp.ETag = r.GetETag()
+		}
+	}
+
+	return sp
 }
 
 // Entry is a file or folder of a space.
@@ -147,12 +178,7 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 
 	spaces := make([]Space, 0, len(drives.GetValue()))
 	for _, d := range drives.GetValue() {
-		root := d.GetRoot()
-		deleted := root.GetDeleted()
-		spaces = append(spaces, Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-		})
+		spaces = append(spaces, space(d))
 	}
 
 	return spaces, nil
@@ -268,7 +294,8 @@ func (c *Client) Write(_ context.Context, sp Space, p string, data []byte) error
 
 // dav is a WebDAV client of the space; the transport signs every request in.
 func (c *Client) dav(sp Space) *gowebdav.Client {
-	dav := gowebdav.NewAuthClient(c.spaceURL(sp), gowebdav.NewEmptyAuth())
+	// gowebdav escapes the path segments of its root itself, the "!" of a mountpoint's id among them
+	dav := gowebdav.NewAuthClient(c.base+"/dav/spaces/"+sp.ID, gowebdav.NewEmptyAuth())
 	dav.SetTransport(c.http.Transport)
 	dav.SetTimeout(c.http.Timeout)
 

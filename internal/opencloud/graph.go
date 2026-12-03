@@ -25,7 +25,7 @@ func (c *Client) List(ctx context.Context, sp Space, dir string) ([]Entry, error
 
 	at := c.drive(sp) + "/items/" + url.PathEscape(sp.ID) + "/children"
 	if dir != "" {
-		at = c.drive(sp) + "/root:/" + lookup(dir) + ":/children"
+		at = c.byPath(sp, dir) + ":/children"
 	}
 
 	var page struct {
@@ -74,7 +74,7 @@ func (c *Client) item(ctx context.Context, sp Space, p, query string) (libregrap
 
 	at := c.drive(sp) + "/items/" + url.PathEscape(sp.ID)
 	if p != "" {
-		at = c.drive(sp) + "/root:/" + lookup(p)
+		at = c.byPath(sp, p)
 	}
 
 	if query != "" {
@@ -102,6 +102,26 @@ func (c *Client) item(ctx context.Context, sp Space, p, query string) (libregrap
 // drive is the address of the space in LibreGraph.
 func (c *Client) drive(sp Space) string {
 	return c.base + "/graph/v1.0/drives/" + url.PathEscape(sp.ID)
+}
+
+// byPath is the LibreGraph address of the file or folder p, not empty, of the space by its path.
+func (c *Client) byPath(sp Space, p string) string {
+	if f := sp.shared; f != nil {
+		// OpenCloud looks up no path below a mountpoint's id, only below the shared folder's
+		return c.ownerDrive(sp) + "/items/" + url.PathEscape(f.id) + ":/" + lookup(p)
+	}
+
+	return c.drive(sp) + "/root:/" + lookup(p)
+}
+
+// ownerDrive is the address in LibreGraph of the space the files of sp are in: a mountpoint's
+// are in its owner's space.
+func (c *Client) ownerDrive(sp Space) string {
+	if f := sp.shared; f != nil {
+		return c.base + "/graph/v1.0/drives/" + url.PathEscape(f.drive)
+	}
+
+	return c.drive(sp)
 }
 
 // lookup is p escaped for LibreGraph's path lookup.
