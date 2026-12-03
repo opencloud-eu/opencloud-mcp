@@ -77,6 +77,7 @@ type space struct {
 	description   string
 	quota         int64
 	disabled      bool
+	vault         bool
 	readme, image string
 }
 
@@ -132,6 +133,22 @@ func (c *Cloud) SpaceOf(owner, id, name, kind string, files map[string]string) e
 	}})
 
 	return nil
+}
+
+// Vault makes the space id a vault, a project space the web app encrypts end to end.
+func (c *Cloud) Vault(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, s := range c.spaces {
+		if s.id == id {
+			s.vault = true
+
+			return nil
+		}
+	}
+
+	return fmt.Errorf("no space %s", id)
 }
 
 // Put writes the file p into the space id as someone else would, moving the etags up to its root.

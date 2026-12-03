@@ -1124,3 +1124,49 @@ func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 }
+
+func TestLiveAVaultIsKnown(t *testing.T) {
+	c, _, _ := live(t)
+
+	name := fmt.Sprintf("opencloud-mcp-vault-%d", time.Now().UnixNano())
+
+	// a vault is made by the web app, which sends the content type with the new project space
+	var made struct {
+		ID string `json:"id"`
+	}
+
+	_, err := c.graphDo(t.Context(), http.MethodPost, c.base+"/graph/v1.0/drives", map[string]string{
+		"name": name, "driveType": "project", "@libre.graph.contentType": vaultType,
+	}, &made)
+	if errors.Is(err, ErrDenied) {
+		t.Skipf("needs: a user who may create spaces, like the demo's alice (%v)", err)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		// t.Context is done by the time a cleanup runs
+		ctx := context.Background()
+		sp := Space{ID: made.ID, Name: name}
+
+		err := c.DisableSpace(ctx, sp)
+		if err == nil {
+			sp.Disabled = true
+			err = c.DeleteSpace(ctx, sp)
+		}
+
+		if err != nil {
+			t.Errorf("removing the vault %s: %v", name, err)
+		}
+	})
+
+	sp, err := c.Space(t.Context(), made.ID)
+	if err != nil || !sp.Vault || !errors.Is(sp.Readable(), ErrVault) {
+		t.Fatalf("the vault %+v, %v", sp, err)
+	}
+
+	info, err := c.SpaceInfo(t.Context(), sp)
+	if err != nil || !info.Vault {
+		t.Errorf("its info %+v, %v", info, err)
+	}
+}

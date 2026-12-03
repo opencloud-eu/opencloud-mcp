@@ -536,3 +536,39 @@ func TestTheFileOperations(t *testing.T) {
 		t.Errorf("deleting the top: %v", err)
 	}
 }
+
+func TestAVaultIsKnownAndItsFilesAreKeptOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted own note"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "vault")
+	if err != nil || !sp.Vault || !errors.Is(sp.Readable(), ErrVault) {
+		t.Fatalf("space %+v, %v", sp, err)
+	}
+
+	if docs, err := c.Space(t.Context(), "Docs"); err != nil || docs.Vault || docs.Readable() != nil {
+		t.Errorf("docs %+v, %v", docs, err)
+	}
+
+	hits, err := c.Search(t.Context(), nil, `content:"own note"`, 10)
+	if err != nil || len(hits) != 1 || hits[0].Space != "personal" {
+		t.Errorf("hits %+v, %v", hits, err)
+	}
+
+	it, err := c.Item(t.Context(), sp, "secret.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
+		t.Errorf("by id %v", err)
+	}
+}

@@ -27,6 +27,8 @@ var (
 	ErrOutsideSpace = errors.New("path outside the space")
 	// ErrTooLarge is a file past what a read takes.
 	ErrTooLarge = errors.New("file too large")
+	// ErrVault is a vault's files, which reach this server only encrypted.
+	ErrVault = errors.New("space is a vault")
 	// ErrBadQuery is a search query OpenCloud's search refuses.
 	ErrBadQuery = errors.New("query refused")
 	// ErrForeignOrigin is a request to anywhere but the configured OpenCloud.

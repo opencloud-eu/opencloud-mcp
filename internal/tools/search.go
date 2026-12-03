@@ -119,7 +119,7 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	var in *opencloud.Space
 
 	if space != "" {
-		sp, err := c.Space(ctx, space)
+		sp, err := files(ctx, c, space)
 		if err != nil {
 			return nil, found{}, err
 		}

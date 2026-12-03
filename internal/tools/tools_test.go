@@ -915,3 +915,48 @@ func TestALongDocumentIsCutWithItsOutline(t *testing.T) {
 		t.Errorf("section %q", out)
 	}
 }
+
+func TestAVaultIsListedAndItsFilesAreRefused(t *testing.T) {
+	cs, fake := connect(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, isErr := call(t, cs, "list_spaces", nil); isErr || !strings.Contains(out, "Vault (project, a vault: encrypted, its files out of reach, id storage$vault)\n") {
+		t.Errorf("spaces %q", out)
+	}
+
+	if out, isErr := call(t, cs, "get_space", map[string]any{"space": "Vault"}); isErr || !strings.Contains(out, "a vault: encrypted end to end") {
+		t.Errorf("space %q", out)
+	}
+
+	for name, args := range map[string]map[string]any{
+		"list_folder":    {"space": "Vault"},
+		"read_file":      {"space": "Vault", "path": "secret.md"},
+		"write_file":     {"space": "Vault", "path": "plain.md", "content": "plain"},
+		"get_item":       {"space": "Vault", "path": "secret.md"},
+		"create_folder":  {"space": "Vault", "path": "plain"},
+		"list_documents": {"space": "Vault"},
+		"search":         {"space": "Vault", "kql": "name:secret"},
+		"list_trash":     {"space": "Vault"},
+		"copy_item":      {"space": "Docs", "path": "restore.md", "toSpace": "Vault", "to": "restore.md"},
+	} {
+		if out, isErr := call(t, cs, name, args); !isErr || !strings.Contains(out, "the space Vault is a vault, encrypted end to end") {
+			t.Errorf("%s %q", name, out)
+		}
+	}
+
+	for r, err := range cs.Resources(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(r.URI, "vault") {
+			t.Errorf("resource %s", r.URI)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,9 @@ func (c *Client) Search(ctx context.Context, sp *Space, query string, limit int)
 	} else if spaces, err = c.Spaces(ctx); err != nil {
 		return nil, err
 	}
+
+	// a vault's hits carry its encrypted names, a hit of no listed space is left out
+	spaces = slices.DeleteFunc(spaces, func(s Space) bool { return s.Vault })
 
 	hits := make([]Hit, 0, len(ms.Responses))
 
