@@ -300,6 +300,22 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 	}
 }
 
+func TestAnAggregationAloneIsOverEveryFile(t *testing.T) {
+	cs, fake := connect(t)
+
+	out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
+	if isErr || !strings.Contains(out, "sum of size: ") || !slices.Equal(fake.Searches(), []string{"mediatype:file"}) {
+		t.Errorf("an aggregation alone %q, asked %q", out, fake.Searches())
+	}
+
+	for _, field := range []string{"mediatype", "lastModifiedDateTime"} {
+		out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": field}}})
+		if !isErr || !strings.Contains(out, field) || !strings.Contains(out, "mimeType") {
+			t.Errorf("the aggregation of %s %q", field, out)
+		}
+	}
+}
+
 func TestWithoutGraphSearchTheSearchGoesByWebDAV(t *testing.T) {
 	_, _, fake := connectBoth(t)
 	fake.NoGraphSearch.Store(true)

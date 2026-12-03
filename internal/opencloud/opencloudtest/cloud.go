@@ -646,7 +646,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 
 	it := map[string]any{
 		"id": fileID(s.id, p), keyName: info.Name(), "eTag": fmt.Sprintf(`"%d"`, s.etag(p)),
-		"lastModifiedDateTime": info.ModTime().UTC().Format(time.RFC3339Nano), "size": info.Size(),
+		"lastModifiedDateTime": info.ModTime().UTC().Format(time.RFC3339Nano), keySize: info.Size(),
 		keyWebURL: "https://cloud.example.com/f/" + url.PathEscape(fileID(s.id, p)),
 	}
 
@@ -656,7 +656,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	case info.IsDir():
 		it["folder"] = map[string]any{}
 	default:
-		it["file"] = map[string]any{"mimeType": cmp.Or(types[path.Ext(p)], "application/octet-stream")}
+		it["file"] = map[string]any{keyMIMEType: cmp.Or(types[path.Ext(p)], "application/octet-stream")}
 	}
 
 	if p != "/" {
@@ -806,10 +806,12 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 type matcher struct {
 	name, content string
 	onlyFavorites bool
-	favorites     map[string]bool
-	limit, found  int
-	out           strings.Builder
-	hits          []result
+	// every file matches, as mediatype:file does
+	every        bool
+	favorites    map[string]bool
+	limit, found int
+	out          strings.Builder
+	hits         []result
 }
 
 // result is one file a search matched.
@@ -834,7 +836,7 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 	favorite := m.favorites[fileID(s.id, p)]
 	byName := m.name != "" && strings.Contains(strings.ToLower(info.Name()), m.name)
 	byText := m.content != "" && strings.Contains(strings.ToLower(text), m.content)
-	every := m.onlyFavorites && m.name == "" && m.content == ""
+	every := m.every || m.onlyFavorites && m.name == "" && m.content == ""
 
 	if (!byName && !byText && !every) || (m.onlyFavorites && !favorite) {
 		return nil
@@ -921,6 +923,12 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 		return
 	}
 
+	if why := refused(req.Aggregations); why != "" {
+		graphError(w, http.StatusBadRequest, why)
+
+		return
+	}
+
 	c.mu.Lock()
 	c.searches = append(c.searches, pattern)
 	c.mu.Unlock()
@@ -932,7 +940,7 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 	}
 
 	c.mu.Lock()
-	m := matcher{favorites: map[string]bool{}}
+	m := matcher{favorites: map[string]bool{}, every: pattern == "mediatype:file"}
 	for id := range c.favorites {
 		m.favorites[id] = true
 	}
@@ -972,9 +980,13 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 		}
 
 		resource := map[string]any{
-			"id": fileID(h.space.id, h.path), "name": path.Base(h.path), "size": h.size,
-			"file":            map[string]any{"mimeType": "text/plain"},
+			"id": fileID(h.space.id, h.path), keyName: path.Base(h.path), keySize: h.size,
+			"file":            map[string]any{keyMIMEType: "text/plain"},
 			"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
+		}
+
+		if h.favorite {
+			resource["@libre.graph.me.following"] = true
 		}
 
 		c.mu.Lock()
@@ -1000,7 +1012,34 @@ type aggregation struct {
 	Metric *struct {
 		Kind string `json:"kind"`
 	} `json:"@libre.graph.metricDefinition"`
+	Buckets *struct {
+		Ranges []json.RawMessage `json:"ranges"`
+	} `json:"bucketDefinition"`
 	Sub []aggregation `json:"@libre.graph.subAggregations"`
+}
+
+// refused is why Graph refuses the aggregations, empty when it takes them: a field is spelled like
+// the driveItem's property or is a facet's, and a date field is aggregated by ranges only.
+func refused(aggs []aggregation) string {
+	for _, a := range aggs {
+		switch a.Field {
+		case keyName, keySize, keyMIMEType, "@libre.graph.tags":
+		case "lastModifiedDateTime", "photo.takenDateTime":
+			if a.Metric == nil && (a.Buckets == nil || len(a.Buckets.Ranges) == 0) {
+				return fmt.Sprintf("terms aggregation is not supported on date field %q; use bucketDefinition.ranges", a.Field)
+			}
+		default:
+			if !strings.Contains(a.Field, ".") {
+				return fmt.Sprintf("unknown aggregation field %q", a.Field)
+			}
+		}
+
+		if why := refused(a.Sub); why != "" {
+			return why
+		}
+	}
+
+	return ""
 }
 
 // aggregate answers the aggregations over the hits: "name" buckets by file name, "size" sums the
@@ -1022,7 +1061,7 @@ func aggregate(aggs []aggregation, hits []result) []map[string]any {
 
 		buckets := []map[string]any{}
 
-		if a.Field == "name" {
+		if a.Field == keyName {
 			for _, h := range hits {
 				b := map[string]any{"key": path.Base(h.path), "count": 1}
 				if len(a.Sub) > 0 {

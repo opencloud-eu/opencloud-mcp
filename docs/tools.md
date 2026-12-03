@@ -220,9 +220,11 @@ or instead of them (`limit` left out gives none then). An aggregation names a fi
 
 and may carry `subAggregations` within each bucket, three levels deep: the artists, each with
 their albums, each with the sum of its duration. The answer is an outline in the text and the
-aggregations as they come in the structured content. The fields are the ones the index holds,
-`audio.*`, `photo.*`, `image.*`, `size`, `mediatype` and `name`; a field it does not know is
-refused with its name.
+aggregations as they come in the structured content. A field is spelled like the property of a
+hit, not like the query's field: `name`, `size`, `mimeType`, `lastModifiedDateTime`,
+`@libre.graph.tags` and the facets' `audio.*`, `photo.*` and `image.*`; `mediatype` and `mtime`
+are refused as unknown. A date field, `lastModifiedDateTime` or `photo.takenDateTime`, is
+aggregated by `ranges` only.
 
 A search that names nothing to look for is refused, unless it asks for aggregations: those are
 then over every file the user sees, like the songs per artist with `{"field": "audio.artist"}` alone.

@@ -316,6 +316,18 @@ func TestAFavoriteIsMarkedFoundAndUnmarkedTwiceOver(t *testing.T) {
 		t.Errorf("the favorites %+v %v", hits, err)
 	}
 
+	// the flag is the hit's own, whatever the query asks for
+	res, err = c.Search(t.Context(), &sp, Query{KQL: "mediatype:file", Size: 50})
+	if err != nil || len(res.Hits) < 2 {
+		t.Fatalf("every file %+v %v", res.Hits, err)
+	}
+
+	for _, h := range res.Hits {
+		if h.Favorite != (h.Path == "guides/install.md") {
+			t.Errorf("%s a favorite: %v", h.Path, h.Favorite)
+		}
+	}
+
 	for range 2 {
 		if err := c.Favorite(t.Context(), sp, "/guides/install.md", false); err != nil {
 			t.Fatal(err)

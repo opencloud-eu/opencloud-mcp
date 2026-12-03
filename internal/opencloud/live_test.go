@@ -296,6 +296,21 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		t.Errorf("the favorites %q", got)
 	}
 
+	// a hit says itself whether it is a favorite, whatever the query asks for; a query asked before
+	// is answered as it was then for some seconds, hence the terms no other search here has
+	for _, q := range []string{"size>0 AND mediatype:file", "NOT is:favorite", "size>0 AND is:favorite"} {
+		res, err := c.Search(t.Context(), &personal, Query{KQL: fmt.Sprintf(`path:"./%s" AND %s`, dir, q), Size: 50})
+		if err != nil || len(res.Hits) == 0 {
+			t.Fatalf("%s: %+v %v", q, res.Hits, err)
+		}
+
+		for _, h := range res.Hits {
+			if h.Favorite != strings.HasSuffix(h.Path, "/plan.md") {
+				t.Errorf("%s: %s a favorite: %v", q, h.Path, h.Favorite)
+			}
+		}
+	}
+
 	for range 2 {
 		if err := c.Favorite(t.Context(), personal, dir+"/plan.md", false); err != nil {
 			t.Fatal(err)
@@ -339,6 +354,45 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 
 	if _, err := c.Search(t.Context(), &personal, Query{KQL: "(mediatype:document", Size: 1}); !errors.Is(err, ErrBadQuery) || !strings.Contains(err.Error(), "invalid query syntax") {
 		t.Errorf("a broken query: %v", err)
+	}
+
+	files := fmt.Sprintf(`path:"./%s" AND mediatype:file`, dir)
+
+	res, err = c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{
+		{Field: "mimeType", SortBy: "keyAsString"},
+		{Field: "size", Metric: "sum"},
+		{Field: "lastModifiedDateTime", Ranges: []Range{{From: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, {To: "2000-01-01T00:00:00Z"}}},
+		{Field: "@libre.graph.tags"},
+	}})
+	if err != nil || res.Total != 3 || len(res.Hits) != 0 || len(res.Aggregations) != 4 {
+		t.Fatalf("the aggregations %+v %v", res, err)
+	}
+
+	types := map[string]int64{}
+	for _, b := range res.Aggregations[0].Buckets {
+		types[b.Key] = b.Count
+	}
+
+	if types["text/plain"] != 2 || types["text/markdown"] != 1 || len(types) != 2 {
+		t.Errorf("the types %v", types)
+	}
+
+	if sum := res.Aggregations[1]; sum.Metric != "sum" || sum.Value == nil || *sum.Value != 709 {
+		t.Errorf("the sum of the sizes %+v", sum)
+	}
+
+	if b := res.Aggregations[2].Buckets; len(b) != 2 || b[0].Count+b[1].Count != 3 || b[0].Count*b[1].Count != 0 {
+		t.Errorf("the ranges %+v", b)
+	}
+
+	if b := res.Aggregations[3].Buckets; len(b) != 1 || b[0].Key != tag || b[0].Count != 1 {
+		t.Errorf("the tags %+v", b)
+	}
+
+	for _, a := range []Aggregation{{Field: "mediatype"}, {Field: "mtime"}, {Field: "lastModifiedDateTime"}, {Field: "photo.takenDateTime"}, {Field: "name", Metric: "sum"}} {
+		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{a}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), a.Field) {
+			t.Errorf("the aggregation %+v: %v", a, err)
+		}
 	}
 
 	res, err = c.Search(t.Context(), nil, Query{KQL: fmt.Sprintf(`tag:("%s")`, tag), Size: 5})

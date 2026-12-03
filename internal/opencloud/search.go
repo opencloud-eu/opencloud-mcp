@@ -104,7 +104,8 @@ type Bucket struct {
 // when sp is nil. It is LibreGraph's POST /v1beta1/search/query, the one the Photos app and the
 // music server use, which hands the KQL to the search service with a scope term for the space, and
 // answers the hits with their facets and the aggregations; a query the service refuses is ErrBadQuery,
-// an OpenCloud without the route, like 9.0.0, ErrNoGraphSearch.
+// a request it refuses for anything else, like an aggregation's field, ErrBadSearch, an OpenCloud
+// without the route, like 9.0.0, ErrNoGraphSearch.
 func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error) {
 	kql := strings.TrimSpace(q.KQL)
 	if kql == "" {
@@ -150,7 +151,13 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 
 		switch status {
 		case http.StatusBadRequest:
-			return Result{}, fail(ErrBadQuery, "OpenCloud refused the query %s: %s", q.KQL, reason(err))
+			// the search service's refusal of the query starts with "error: bad request: ", Graph's own
+			// of the request, like "unknown aggregation field", does not
+			if why, ok := strings.CutPrefix(reason(err), "error: bad request: "); ok {
+				return Result{}, fail(ErrBadQuery, "OpenCloud refused the query %s: %s", q.KQL, why)
+			}
+
+			return Result{}, fail(ErrBadSearch, "OpenCloud refused the search: %s", reason(err))
 		case http.StatusUnauthorized:
 			return Result{}, c.refused()
 		case http.StatusNotFound:
@@ -181,13 +188,10 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 		return Result{}, err
 	}
 
-	// LibreGraph's hits carry no favorite flag; a query that asks for favorites only gets favorites
-	favorites := strings.Contains(q.KQL, "is:favorite")
 	out.Hits = make([]Hit, 0, len(container.Hits))
 
 	for _, h := range container.Hits {
 		if hit, ok := hit(h, spaces); ok {
-			hit.Favorite = favorites
 			out.Hits = append(out.Hits, hit)
 		}
 	}
@@ -310,6 +314,7 @@ func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
 	}
 
 	out.Tags = r.LibreGraphTags
+	out.Favorite = r.GetLibreGraphMeFollowing()
 	out.Highlights = strings.TrimSpace(h.GetSummary())
 	out.Score = float64(h.GetRank())
 	out.Audio, out.Photo, out.Image, out.Location = r.Audio, r.Photo, r.Image, r.Location
@@ -338,7 +343,7 @@ func reason(err error) string {
 		return strings.TrimSpace(string(oerr.Body()))
 	}
 
-	return strings.TrimPrefix(e.Error.Message, "error: bad request: ")
+	return e.Error.Message
 }
 
 var message = regexp.MustCompile(`<s:message>([^<]*)</s:message>`)

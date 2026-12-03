@@ -92,7 +92,7 @@ type (
 	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
 	// them: artist, then album, then the sum of the duration.
 	aggregation struct {
-		Field           string  `json:"field" jsonschema:"the field to group by or to measure, like audio.artist, audio.album, audio.genre, audio.year, photo.takenDateTime, photo.cameraModel, mediatype, size or mtime"`
+		Field           string  `json:"field" jsonschema:"the field to group by or to measure, spelled like the property of a hit (not like the query's field): audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel, mimeType, name, size, @libre.graph.tags; the date fields lastModifiedDateTime and photo.takenDateTime only with ranges"`
 		Metric          string  `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes"`
 		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out"`
 		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
@@ -243,8 +243,8 @@ func (t *tools) listFavorites(ctx context.Context, req *mcp.CallToolRequest, in 
 func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string, f kql.Filter, page opencloud.Query, otherwise int) (*mcp.CallToolResult, found, error) {
 	q, err := f.KQL()
 	if errors.Is(err, kql.ErrNothing) && len(page.Aggregations) > 0 {
-		// only aggregations asked for: they are over everything the user sees
-		q, err = `name:"*"`, nil
+		// only aggregations asked for: they are over every file the user sees, folders left out
+		q, err = "mediatype:file", nil
 	}
 
 	if err != nil {
@@ -282,6 +282,8 @@ func (t *tools) find(ctx context.Context, req *mcp.CallToolRequest, space string
 	switch {
 	case errors.Is(err, opencloud.ErrBadQuery):
 		return nil, found{}, withExamples(err, q)
+	case errors.Is(err, opencloud.ErrBadSearch) && len(page.Aggregations) > 0:
+		return nil, found{}, fmt.Errorf("%w. %s", err, aggregationFields)
 	case errors.Is(err, opencloud.ErrNoGraphSearch):
 		return nil, found{}, fmt.Errorf("%w; the MCP server is to be started with --no-graph-search for it", err)
 	case err != nil:
@@ -374,6 +376,10 @@ func facets(b *strings.Builder, in []opencloud.Facet, indent string) {
 		}
 	}
 }
+
+const aggregationFields = "An aggregation's field is spelled like the property of a hit: name, size, mimeType, " +
+	"lastModifiedDateTime, @libre.graph.tags, and the facets' like audio.artist or photo.cameraModel; " +
+	"a date field like lastModifiedDateTime or photo.takenDateTime takes ranges"
 
 // withExamples is a refused query's error with the report's examples of the fields it uses.
 func withExamples(err error, q string) error {
