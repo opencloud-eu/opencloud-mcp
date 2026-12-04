@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-04
+
+### ❤️ Thanks to all contributors! ❤️
+
+@Marceltov, @dschmidt, @fschade
+
+### 💥 Breaking changes
+
+- feat!: seed the demo, search by webdav unless --graph-search [[#33](https://github.com/opencloud-eu/opencloud-mcp/pull/33)]
+
+### 🐛 Bug Fixes
+
+- fix: give the aggregations of search's output a schema object [[#37](https://github.com/opencloud-eu/opencloud-mcp/pull/37)]
+
+### 📈 Enhancement
+
+- feat: graph search with aggregations [[#20](https://github.com/opencloud-eu/opencloud-mcp/pull/20)]
+
 ## [0.2.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v0.2.0) - 2026-11-09
 
 ### ❤️ Thanks to all contributors! ❤️
