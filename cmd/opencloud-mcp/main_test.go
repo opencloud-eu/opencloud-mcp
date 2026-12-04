@@ -413,6 +413,53 @@ func TestOneConfiguredUserIsServedOverStreamableHTTP(t *testing.T) {
 	s.neverLogged(t, token)
 }
 
+func TestOneConfiguredUserIsReachedFromThisMachineOnly(t *testing.T) {
+	s := start(t, config{user: "alice", token: token}, nil)
+	port := s.url[strings.LastIndex(s.url, ":"):]
+
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+	for _, c := range []struct {
+		name    string
+		host    string
+		headers map[string]string
+		status  int
+	}{
+		{"this machine", "", nil, http.StatusOK},
+		// the DNS rebinding protection of the go-sdk's streamable handler
+		{"a foreign host", "evil.example" + port, nil, http.StatusForbidden},
+		// http.CrossOriginProtection in front of it
+		{"another site", "", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/mcp", strings.NewReader(initialize))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+
+		if c.host != "" {
+			req.Host = c.host
+		}
+
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != c.status {
+			t.Errorf("%s: %d, want %d", c.name, resp.StatusCode, c.status)
+		}
+	}
+}
+
 func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
 	iss := issuer(t)
 	s := start(t, oidcConfig(iss), trust(iss))
