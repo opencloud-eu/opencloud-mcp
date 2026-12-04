@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-03
+## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-04
 
 ### ❤️ Thanks to all contributors! ❤️
 
