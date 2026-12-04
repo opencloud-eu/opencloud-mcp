@@ -298,19 +298,12 @@ func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
 
 	var out Hit
 
-	for _, sp := range spaces {
-		if sp.ID == ref.GetDriveId() {
-			out = Hit{Space: sp.ID, SpaceName: sp.Name}
-
-			break
-		}
-	}
-
-	if out.Space == "" {
+	sp, p, ok := placed(spaces, ref.GetDriveId(), strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/"), r.GetId())
+	if !ok {
 		return out, false
 	}
 
-	out.Path = strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/")
+	out = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 	out.ID = r.GetId()
 	out.Folder = r.Folder != nil
 	out.Size = r.GetSize()
@@ -418,7 +411,8 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	fmt.Fprintf(&body, `</oc:pattern><oc:limit>%d</oc:limit></oc:search></oc:search-files>`, limit)
 
 	where, at := "every space", c.base+"/dav/spaces/"
-	if sp != nil {
+	// a search below a mountpoint's id finds nothing, its hits are among every space's
+	if sp != nil && sp.shared == nil {
 		where, at = "the space "+sp.Name, c.spaceURL(*sp)
 	}
 
@@ -476,7 +470,7 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 	var h Hit
 
 	for _, sp := range spaces {
-		if p, ok := inSpace(r.Href, sp.ID); ok {
+		if p, ok := inSpace(r.Href, sp); ok {
 			h = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 
 			break
@@ -517,8 +511,9 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 }
 
 // inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result
-// of any other space is not the space's.
-func inSpace(href, spaceID string) (string, bool) {
+// of any other space is not the space's. OpenCloud names a mountpoint <storage>$<space>!<share>
+// in a href <storage>!<share>.
+func inSpace(href string, sp Space) (string, bool) {
 	u, err := url.Parse(href)
 	if err != nil {
 		return "", false
@@ -530,7 +525,15 @@ func inSpace(href, spaceID string) (string, bool) {
 	}
 
 	id, p, _ := strings.Cut(rest, "/")
-	if storage(id) != storage(spaceID) {
+
+	if sp.shared != nil {
+		st, _, _ := strings.Cut(sp.ID, "$")
+		_, share, _ := strings.Cut(sp.ID, "!")
+
+		if id != st+"!"+share {
+			return "", false
+		}
+	} else if storage(id) != storage(sp.ID) {
 		return "", false
 	}
 

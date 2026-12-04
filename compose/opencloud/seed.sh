@@ -13,6 +13,7 @@ manager=312c0871-5ef7-4b3a-85b6-0e4074c64049
 space_editor=58c63c02-1d89-4572-916a-870abc5a1b7d
 space_viewer=a8d5fe5e-96e3-418d-825b-534dbdf22b99
 viewer=b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5
+editor=fb6c3e19-e378-47e5-b277-9732f9de6e21
 # the role Space Admin is the same on every instance, its application is made by opencloud init
 space_admin=2aadd357-682c-406b-8874-293091995fdd
 
@@ -200,7 +201,7 @@ if [ -z "$(fileid as_bob "$bob_personal" support-handover.md 2>/dev/null)" ]; th
   echo "seed: bob's files are made"
 fi
 
-# alice's own: her files, one shared with bob, one in her trash, and favorites
+# alice's own: her files, a folder bob may edit, one in her trash, and favorites
 alice_token=$(token_of alice)
 as_alice() { curl -fsS -u "alice:$alice_token" "$@"; }
 personal=$(as_alice "$cloud/graph/v1.0/me/drive" | field id)
@@ -213,7 +214,7 @@ upload as_alice "$personal" "$seed/alice"
 as_alice -o /dev/null -X DELETE "$cloud/dav/spaces/$personal/old-draft.md"
 as_alice -o /dev/null -H 'Content-Type: application/json' \
   "$cloud/graph/v1beta1/drives/$personal/items/$(fileid as_alice "$personal" trip-lisbon)/invite" \
-  --data "{\"recipients\":[{\"objectId\":\"$bob\",\"@libre.graph.recipient.type\":\"user\"}],\"roles\":[\"$viewer\"]}"
+  --data "{\"recipients\":[{\"objectId\":\"$bob\",\"@libre.graph.recipient.type\":\"user\"}],\"roles\":[\"$editor\"]}"
 follow() { as_alice -o /dev/null -X POST "$cloud/graph/v1.0/me/drive/items/$(fileid as_alice "$1" "$2")/follow"; }
 follow "$personal" todo.md
 [ -z "$handbook" ] || follow "$handbook" guides/onboarding.md
