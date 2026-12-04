@@ -59,10 +59,16 @@ func Handler(next http.Handler, opts Options) http.Handler {
 		bearer = auth.RequireBearerToken(opts.verifyBearer, &auth.RequireBearerTokenOptions{ResourceMetadataURL: opts.OIDC.MetadataURL()})(next)
 	}
 
-	// a failed basic auth names the bearer token too, which RequireBearerToken names on its own
-	var also string
+	// a failed basic auth names the bearer token too, with the metadata so that a client can
+	// discover where to sign in; RequireBearerToken names it on its own, but only with metadata
+	var also, bearerAlso string
 	if opts.OIDC != nil {
-		also = fmt.Sprintf("Bearer resource_metadata=%q", opts.OIDC.MetadataURL())
+		also = "Bearer"
+		if u := opts.OIDC.MetadataURL(); u != "" {
+			also = fmt.Sprintf("Bearer resource_metadata=%q", u)
+		} else {
+			bearerAlso = also
+		}
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +80,7 @@ func Handler(next http.Handler, opts Options) http.Handler {
 			r.Header.Set("Authorization", "Bearer "+payload)
 			basic.ServeHTTP(&challenging{ResponseWriter: w, also: also}, r)
 		case bearer != nil:
-			bearer.ServeHTTP(&challenging{ResponseWriter: w}, r)
+			bearer.ServeHTTP(&challenging{ResponseWriter: w, also: bearerAlso}, r)
 		default:
 			basic.ServeHTTP(&challenging{ResponseWriter: w}, r)
 		}

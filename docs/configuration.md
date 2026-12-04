@@ -8,7 +8,7 @@
 | `--insecure-tls`   | `OPENCLOUD_INSECURE_TLS`           | skip TLS certificate checks of OpenCloud and the provider, local instances only  |
 | `--listen`         | `OPENCLOUD_MCP_LISTEN`             | serve streamable HTTP on this address instead of stdio                           |
 | `--oidc-issuer`    | `OPENCLOUD_MCP_OIDC_ISSUER`        | the OpenID Connect provider people sign in at, exactly as its discovery names it |
-| `--resource`       | `OPENCLOUD_MCP_RESOURCE`           | this server's MCP endpoint as clients reach it, like `https://mcp.example.com/mcp` |
+| `--resource`       | `OPENCLOUD_MCP_RESOURCE`           | this server's MCP endpoint as clients reach it, like `https://mcp.example.com/mcp`; optional, for the protected resource metadata |
 | `--oidc-client-id` | `OPENCLOUD_MCP_OIDC_CLIENT_ID`     | this server's confidential client at the provider, for the token exchange       |
 |                    | `OPENCLOUD_MCP_OIDC_CLIENT_SECRET` | that client's secret; read from the environment only, never a flag               |
 | `--oidc-scopes`    | `OPENCLOUD_MCP_OIDC_SCOPES`        | the scopes an MCP client asks the provider for, `openid profile email` by default; see [Sign-in](sign-in.md#scopes) |
@@ -101,8 +101,9 @@ OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp OPENCLOUD_MCP_OIDC_CLIENT_SECRET=<cli
 ```
 
 An MCP client that does MCP authorization finds the provider through the 401 and signs the person
-in there. At the provider, the client needs `--resource` among the resources it may ask for, and
-the server's client may exchange tokens for the OpenCloud address.
+in there. Its token must name `--oidc-client-id` or `--resource` as its audience, and the
+server's client may exchange tokens for the OpenCloud address. Without `--resource` the server
+offers no metadata, for clients that already have the person's token from that provider.
 
 Requests from web pages in a browser are refused (cross-origin protection), and so are requests
 to a loopback address under another host name (DNS rebinding).
