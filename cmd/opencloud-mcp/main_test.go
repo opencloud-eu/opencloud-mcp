@@ -206,6 +206,20 @@ type server struct {
 func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
 	t.Helper()
 
+	return startServer(t, cfg, setup, true)
+}
+
+// startWithoutResource is start for a server with OpenID Connect but without a resource.
+func startWithoutResource(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
+	t.Helper()
+
+	return startServer(t, cfg, setup, false)
+}
+
+// startServer is start; with resource, a server with OpenID Connect names its own address as resource.
+func startServer(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string), resource bool) *server {
+	t.Helper()
+
 	fake := opencloudtest.New("alice", token)
 	fake.Account("bob", bobToken)
 
@@ -261,7 +275,7 @@ func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloud
 	}
 
 	url := "http://" + ln.Addr().String()
-	if cfg.oidc.Issuer != "" {
+	if cfg.oidc.Issuer != "" && resource {
 		cfg.oidc.Resource = url + "/mcp"
 	}
 
@@ -587,6 +601,63 @@ func TestAnAccessTokenIsExchangedNeverPassedOn(t *testing.T) {
 	}
 
 	s.neverLogged(t, access, foreign, secret)
+}
+
+func TestATokenForTheServersClientIsTakenToo(t *testing.T) {
+	iss := issuer(t)
+	s := start(t, oidcConfig(iss), trust(iss))
+
+	// like Keycloak, which names clients as audiences and ignores the resource a client asks for
+	access := iss.Token("alice", []string{"opencloud-mcp", "account"}, time.Hour)
+	cs := s.must(t, "Bearer "+access, nil)
+
+	if got, isErr := text(t, cs, "read_file", map[string]any{"space": "Alice", "path": "plain.txt"}); isErr || got != "No headings here." {
+		t.Errorf("read with a token for the client: %q", got)
+	}
+
+	if iss.Exchanges.Load() == 0 {
+		t.Error("the access token reached OpenCloud without an exchange")
+	}
+}
+
+func TestWithoutAResourceThereIsNoMetadata(t *testing.T) {
+	iss := issuer(t)
+	s := startWithoutResource(t, oidcConfig(iss), trust(iss))
+
+	resp := s.post(t, "", "server/discover")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no credentials: %d", resp.StatusCode)
+	}
+
+	if got := resp.Header.Values("WWW-Authenticate"); !slices.Contains(got, "Bearer") || slices.ContainsFunc(got, func(c string) bool {
+		return strings.Contains(c, "resource_metadata")
+	}) {
+		t.Errorf("challenges %q", got)
+	}
+
+	if resp := s.post(t, basic("alice", "wrong"), "server/discover"); !slices.Contains(resp.Header.Values("WWW-Authenticate"), "Bearer") {
+		t.Errorf("challenges of a refused basic auth %q", resp.Header.Values("WWW-Authenticate"))
+	}
+
+	meta, err := http.Get(s.url + signin.MetadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = meta.Body.Close()
+	if meta.StatusCode != http.StatusNotFound {
+		t.Errorf("metadata without a resource: %d", meta.StatusCode)
+	}
+
+	// an address names no server here, so only the client id makes a token this server's
+	if resp := s.post(t, "Bearer "+iss.Token("alice", []string{s.url + "/mcp"}, time.Hour), "server/discover"); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a token for an address: %d", resp.StatusCode)
+	}
+
+	cs := s.must(t, "Bearer "+iss.Token("alice", []string{"opencloud-mcp"}, time.Hour), nil)
+	if got, isErr := text(t, cs, "read_file", map[string]any{"space": "Alice", "path": "plain.txt"}); isErr || got != "No headings here." {
+		t.Errorf("read with a token for the client: %q", got)
+	}
 }
 
 func TestTheDocumentsAreResources(t *testing.T) {
