@@ -305,7 +305,7 @@ func TestAFolderSharedWithAnotherIsWorkedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sharedFolderIsWorkedIn(t, client(t, url, token), bob)
+	sharedFolderIsWorkedIn(t, client(t, url, token), bob, true)
 }
 
 // OpenCloud names a hit in a folder shared with the user <storage>!<share>, without the space of

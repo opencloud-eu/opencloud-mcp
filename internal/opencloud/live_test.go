@@ -1181,23 +1181,7 @@ func TestLiveADocumentIsMadeAndOpened(t *testing.T) {
 func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 	c, _, _ := live(t)
 
-	var caps struct {
-		OCS struct {
-			Data struct {
-				Capabilities struct {
-					Files struct {
-						FullTextSearch bool `json:"full_text_search"`
-					} `json:"files"`
-				} `json:"capabilities"`
-			} `json:"data"`
-		} `json:"ocs"`
-	}
-
-	if _, err := c.getJSON(t.Context(), c.base+"/ocs/v1.php/cloud/capabilities?format=json", &caps); err != nil {
-		t.Fatal(err)
-	}
-
-	if !caps.OCS.Data.Capabilities.Files.FullTextSearch {
+	if !searchesText(t, c) {
 		t.Skip("needs: opencloud with content extraction, like the demo's tika")
 	}
 
@@ -1242,15 +1226,40 @@ func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 	}
 }
 
+// searchesText tells whether OpenCloud offers full-text search, which it does with a content
+// extractor like the demo's Tika
+func searchesText(t *testing.T, c *Client) bool {
+	t.Helper()
+
+	var caps struct {
+		OCS struct {
+			Data struct {
+				Capabilities struct {
+					Files struct {
+						FullTextSearch bool `json:"full_text_search"`
+					} `json:"files"`
+				} `json:"capabilities"`
+			} `json:"data"`
+		} `json:"ocs"`
+	}
+
+	if _, err := c.getJSON(t.Context(), c.base+"/ocs/v1.php/cloud/capabilities?format=json", &caps); err != nil {
+		t.Fatal(err)
+	}
+
+	return caps.OCS.Data.Capabilities.Files.FullTextSearch
+}
+
 func TestLiveAFolderSharedWithThePeerIsWorkedIn(t *testing.T) {
 	c, cloud, _ := live(t)
-	sharedFolderIsWorkedIn(t, c, peer(t, cloud))
+	sharedFolderIsWorkedIn(t, c, peer(t, cloud), searchesText(t, c))
 }
 
 // sharedFolderIsWorkedIn shares a folder below the top of c's personal space with other, which
 // finds it as a mountpoint and reads, writes, lists, looks up, tags and searches in it, and
-// deletes, by the paths below the folder as in a space of its own.
-func sharedFolderIsWorkedIn(t *testing.T, c, other *Client) {
+// deletes, by the paths below the folder as in a space of its own; it searches the text only
+// where OpenCloud extracts it.
+func sharedFolderIsWorkedIn(t *testing.T, c, other *Client, searchesText bool) {
 	t.Helper()
 
 	ctx := t.Context()
@@ -1367,7 +1376,7 @@ func sharedFolderIsWorkedIn(t *testing.T, c, other *Client) {
 	}
 
 	// the text is extracted in the background
-	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(60 * time.Second); searchesText; time.Sleep(time.Second) {
 		everywhere, err := other.SearchDAV(ctx, nil, fmt.Sprintf(`content:%q`, word), 5)
 		if err != nil {
 			t.Fatal(err)
