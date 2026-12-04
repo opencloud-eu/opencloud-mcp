@@ -134,7 +134,11 @@ func (o *OIDC) verify(ctx context.Context, token string) (*auth.TokenInfo, error
 	}
 
 	if !o.forThisServer(t.Audience) {
-		return nil, fmt.Errorf("%w: the token names neither %s nor this server's address as its audience", auth.ErrInvalidToken, o.cfg.ClientID)
+		if o.cfg.Resource == "" {
+			return nil, fmt.Errorf("%w: the token does not name %s as its audience", auth.ErrInvalidToken, o.cfg.ClientID)
+		}
+
+		return nil, fmt.Errorf("%w: the token names neither %s nor %s as its audience", auth.ErrInvalidToken, o.cfg.ClientID, o.cfg.Resource)
 	}
 
 	var claims struct {

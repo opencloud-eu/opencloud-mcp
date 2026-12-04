@@ -86,6 +86,12 @@ against Keycloak 26.8 without any feature switched on:
   that may see the role, which every client may unless its Full Scope Allowed is off. Keycloak's
   standard exchange takes only a token whose `aud` holds the client that exchanges it, so a person
   without the role is refused there too.
+- which clients may use the server: every client whose tokens carry the role. With Keycloak's
+  default, Full Scope Allowed on, that is every client of the realm: any of them can send a
+  person's token here and the server acts as that person in OpenCloud, even a client whose own
+  tokens OpenCloud refuses (`PROXY_OIDC_AUDIENCES`). Turn Full Scope Allowed off on the clients
+  of the realm, and let the role reach only the clients meant to use the server, through a client
+  scope that carries it (a role scope mapping) assigned to just those clients.
 - this server's client: confidential, with Standard token exchange switched on
   (`token-exchange-standard:v2` is on by default). Without `--oidc-exchange-audience` Keycloak
   ignores the `resource` the server sends and exchanges without an audience, which is enough for
