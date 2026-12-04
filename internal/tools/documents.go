@@ -40,7 +40,7 @@ func (t *tools) listDocuments(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, shelf{}, err
 	}
 
-	sp, err := c.Space(ctx, in.Space)
+	sp, err := files(ctx, c, in.Space)
 	if err != nil {
 		return nil, shelf{}, err
 	}

@@ -81,7 +81,14 @@ func (c *Client) ItemByID(ctx context.Context, id string) (Item, error) {
 		return Item{}, err
 	}
 
-	return described(it, spaces), nil
+	out := described(it, spaces)
+	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == out.Space }); i >= 0 {
+		if err := spaces[i].Readable(); err != nil {
+			return Item{}, err
+		}
+	}
+
+	return out, nil
 }
 
 // described is the drive item as an Item of one of the spaces.

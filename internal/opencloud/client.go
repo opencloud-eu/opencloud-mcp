@@ -60,6 +60,21 @@ type Space struct {
 	ETag string `json:"etag,omitempty"`
 	// Disabled is a project space its manager disabled, see DisableSpace.
 	Disabled bool `json:"disabled,omitempty"`
+	// Vault is a project space the web app encrypts end to end: its names and contents reach
+	// this server encrypted, see Readable.
+	Vault bool `json:"vault,omitempty"`
+}
+
+// vaultType is the content type OpenCloud gives a vault's drive.
+const vaultType = "application/vnd.opencloud.vault"
+
+// Readable is nil for a space whose files the tools can work with, an ErrVault for a vault.
+func (s Space) Readable() error {
+	if s.Vault {
+		return fail(ErrVault, "the space %s is a vault, encrypted end to end: only OpenCloud's web app opens it with its password, this server sees its names and contents encrypted", s.Name)
+	}
+
+	return nil
 }
 
 // Entry is a file or folder of a space.
@@ -147,12 +162,7 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 
 	spaces := make([]Space, 0, len(drives.GetValue()))
 	for _, d := range drives.GetValue() {
-		root := d.GetRoot()
-		deleted := root.GetDeleted()
-		spaces = append(spaces, Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-		})
+		spaces = append(spaces, info(d, Space{}).Space)
 	}
 
 	return spaces, nil

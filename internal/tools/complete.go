@@ -66,7 +66,7 @@ func spaceCompletions(ctx context.Context, c *opencloud.Client, typed string) (*
 // start with what follows it: readable documents, and folders with a slash to go on.
 func pathCompletions(ctx context.Context, c *opencloud.Client, space, typed string) (*mcp.CompleteResult, error) {
 	sp, err := spaceByID(ctx, c, space)
-	if errors.Is(err, opencloud.ErrSpaceNotFound) {
+	if errors.Is(err, opencloud.ErrSpaceNotFound) || errors.Is(err, opencloud.ErrVault) {
 		return completed(nil), nil
 	} else if err != nil {
 		return nil, err

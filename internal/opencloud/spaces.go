@@ -179,7 +179,7 @@ func info(d libregraph.Drive, sp Space) SpaceInfo {
 	out := SpaceInfo{
 		Space: Space{
 			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
+			Disabled: deleted.GetState() == "trashed", Vault: d.GetLibreGraphContentType() == vaultType,
 		},
 		Link: d.GetWebUrl(),
 	}
