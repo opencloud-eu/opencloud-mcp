@@ -6,19 +6,23 @@ request to the next, so there is no session to bind a user to.
 - `Authorization: Basic base64(user:app token)`: the app token goes to OpenCloud as that user.
 - `Authorization: Bearer <access token>`: MCP authorization (revision 2025-11-25 and later), with
   this server as the resource server only. The token must be signed by the provider's keys, name
-  it as issuer, not be expired, and name `--resource` as its audience. It is never passed on:
+  it as issuer, not be expired, and name this server as its audience: `--oidc-client-id`, or
+  `--resource` when it is set. It is never passed on:
   the server exchanges it at the provider (RFC 8693, its own client id and secret, `resource` =
   the OpenCloud address) for a token issued for OpenCloud, and calls OpenCloud with that.
 
 | Request                                             | Answer                                                                                              |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| no credentials                                      | `401`, `WWW-Authenticate: Bearer resource_metadata="..."` (with OIDC) and `Basic realm="opencloud-mcp"` |
+| no credentials                                      | `401`, `WWW-Authenticate: Bearer resource_metadata="..."` (with OIDC; plain `Bearer` without `--resource`) and `Basic realm="opencloud-mcp"` |
 | a malformed, foreign, expired or wrong-audience token | `401`, same challenges                                                                            |
 | credentials OpenCloud refuses                       | `401` on the client's first request (`server/discover` or `initialize`), checked by listing the spaces |
 | a token the provider will not exchange              | `401`                                                                                               |
 
 The protected resource metadata (RFC 9728) is at `/.well-known/oauth-protected-resource`: the
-resource, the provider as authorization server, and the scopes of `--oidc-scopes`.
+resource, the provider as authorization server, and the scopes of `--oidc-scopes`. It is there
+only with `--resource`: an MCP client that discovers where to sign in needs it, one that already
+has the person's token from the same provider, like an assistant that signs its users in there,
+does not.
 
 ### Scopes
 
@@ -57,8 +61,8 @@ What the server asks of a provider, in the order a sign-in meets it:
 - the MCP client's registration: dynamic (RFC 7591), a client ID metadata document, or a client
   made by hand that the MCP client is configured with; plain HTTP redirects only where the
   provider allows them.
-- the MCP client's token: a signed JWT whose `aud` holds `--resource`, from the RFC 8707
-  `resource` the client sends or a fixed audience.
+- the MCP client's token: a signed JWT whose `aud` holds `--oidc-client-id` or `--resource`, the
+  latter from the RFC 8707 `resource` the client sends or a fixed audience.
 - the exchange: this server's confidential client (`--oidc-client-id` and its secret) may exchange
   that token (RFC 8693, subject and requested type `access_token`); the server sends
   `resource` = the OpenCloud address.
@@ -68,23 +72,33 @@ What the server asks of a provider, in the order a sign-in meets it:
 
 ### Keycloak
 
-Taken from Keycloak's guides for 26.6 and later
+From Keycloak's guides for 26.6 and later
 ([MCP](https://www.keycloak.org/securing-apps/mcp-authz-server),
-[token exchange](https://www.keycloak.org/securing-apps/token-exchange)), not run against this
-server:
+[token exchange](https://www.keycloak.org/securing-apps/token-exchange)); the exchange was run
+against Keycloak 26.8 without any feature switched on:
 
-- the resource parameter is experimental, `--features=resource-indicators`; without it Keycloak
-  ignores `resource`, and the audiences come from client scopes with an Audience mapper instead.
-- the MCP clients' tokens: a client scope, default for the clients that register, with an
-  Audience mapper that adds `--resource` as Included Custom Audience and `opencloud-mcp` as
-  Included Client Audience. Keycloak's standard exchange takes only a token whose `aud` holds the
-  client that exchanges it.
+- Keycloak names clients as audiences, not addresses: it ignores the `resource` a client asks
+  for, unless the experimental `--features=resource-indicators` is on. This server takes a token
+  that names `--oidc-client-id`, so no feature is needed.
+- the MCP clients' tokens name `opencloud-mcp` when the person has a role of that client: give
+  the client a role, like `user`, and the people or groups that may use the server that role.
+  Keycloak's Audience Resolve (client scope `roles`) adds the client to every token of a client
+  that may see the role, which every client may unless its Full Scope Allowed is off. Keycloak's
+  standard exchange takes only a token whose `aud` holds the client that exchanges it, so a person
+  without the role is refused there too.
 - this server's client: confidential, with Standard token exchange switched on
-  (`token-exchange-standard:v2` is on by default), and an Audience mapper that adds OpenCloud's
-  audience to the tokens it gets; the `resource` the server sends does not set it.
+  (`token-exchange-standard:v2` is on by default). Without `--oidc-exchange-audience` Keycloak
+  ignores the `resource` the server sends and exchanges without an audience, which is enough for
+  an OpenCloud that does not check `PROXY_OIDC_AUDIENCES`. Keycloak grants an audience only of a
+  client the person has a role of, or one an Audience mapper on this server's client adds.
+- the exchanged token: set `--oidc-exchange-scope openid profile email`; without `openid` in it
+  Keycloak's userinfo answers `403` and OpenCloud refuses the token.
 - registration: dynamic registration through the Client Registration policies of anonymous
   access (Trusted Hosts, Allowed Client Scopes), or client ID metadata documents with
-  `--features=cimd` and a client policy with the `client-id-metadata-document` executor.
+  `--features=cimd` and a client policy with the `client-id-metadata-document` executor. The
+  anonymous policies turn Full Scope Allowed off for the clients that register (Full Scope
+  Disabled), so their tokens name `opencloud-mcp` only with a role scope mapping of its role, or
+  a client scope with one that the policies allow.
 
 ### authentik
 
