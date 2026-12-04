@@ -1,0 +1,23 @@
+{
+  "content": [
+    {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAIUlEQVR4nGJiGGAw6oBRB4w6YNQBow4YdcCoAwbcAYABAJEgACG/MlOKAAAAAElFTkSuQmCC"
+    }
+  ],
+  "structuredContent": {
+    "link": "https://cloud.example.com/f/storage$docs%212f7465616d2e706e67",
+    "mimeType": "image/png",
+    "path": "team.png",
+    "pictured": true,
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    },
+    "text": ""
+  },
+  "view": "browser"
+}

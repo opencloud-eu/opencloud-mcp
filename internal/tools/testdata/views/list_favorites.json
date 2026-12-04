@@ -1,0 +1,19 @@
+{
+  "structuredContent": {
+    "hits": [
+      {
+        "favorite": true,
+        "id": "storage$docs!2f726573746f72652e6d64",
+        "link": "https://cloud.example.com/f/storage$docs%212f726573746f72652e6d64",
+        "path": "restore.md",
+        "score": 1,
+        "size": 122,
+        "space": "storage$docs",
+        "spaceName": "Docs"
+      }
+    ],
+    "query": "is:favorite",
+    "total": 1
+  },
+  "view": "browser"
+}

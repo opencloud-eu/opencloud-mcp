@@ -61,6 +61,9 @@ type Cloud struct {
 	// activities by the id of the item, oldest first
 	activities map[string][]activity
 	notices    []notice
+	// processing are the ids of the files whose postprocessing runs, which OpenCloud gives out
+	// only afterwards
+	processing map[string]bool
 
 	// Wrong counts the requests signed in otherwise or not at all.
 	Wrong atomic.Int64
@@ -84,7 +87,7 @@ type space struct {
 
 // New is a cloud of no spaces with the account user and its app token.
 func New(user, token string) *Cloud {
-	return &Cloud{tokens: map[string]string{user: token}, first: user, listed: map[string]int{}, favorites: map[string]bool{}, versions: map[string][]version{}, groups: map[string][]string{}, tags: map[string][]string{}, activities: map[string][]activity{}}
+	return &Cloud{tokens: map[string]string{user: token}, first: user, listed: map[string]int{}, favorites: map[string]bool{}, versions: map[string][]version{}, groups: map[string][]string{}, tags: map[string][]string{}, activities: map[string][]activity{}, processing: map[string]bool{}}
 }
 
 // Account adds the account user with its app token.
@@ -150,6 +153,15 @@ func (c *Cloud) Put(id, p, text string) error {
 	}
 
 	return fmt.Errorf("no space %s", id)
+}
+
+// Processing sets whether the postprocessing of the file p of the space id runs, as after an
+// upload: a GET or HEAD of it is a 425 until it ends.
+func (c *Cloud) Processing(id, p string, on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.processing[fileID(id, path.Clean("/"+p))] = on
 }
 
 // Searches are the patterns of every search so far, in order.
@@ -254,11 +266,7 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case methodPropfind:
 			c.propfind(w, r, s, p)
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			if r.URL.Query().Get("preview") == "1" {
-				c.preview(w, r, s, p)
-			} else {
-				s.dav.ServeHTTP(w, r)
-			}
+			c.get(w, r, s, p)
 		case methodCopy:
 			// golang.org/x/net/webdav copies within its own prefix only
 			if to, q, ok := elsewhere(mine, s, r.Header.Get("Destination")); ok {
@@ -287,6 +295,23 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// get answers a GET, HEAD or OPTIONS of p: its preview, a 425 while its postprocessing runs, or
+// the space's WebDAV.
+func (c *Cloud) get(w http.ResponseWriter, r *http.Request, s *space, p string) {
+	c.mu.Lock()
+	busy := c.processing[fileID(s.id, p)]
+	c.mu.Unlock()
+
+	switch {
+	case r.URL.Query().Get("preview") == "1":
+		c.preview(w, r, s, p)
+	case busy && r.Method != http.MethodOptions:
+		w.WriteHeader(http.StatusTooEarly)
+	default:
+		s.dav.ServeHTTP(w, r)
+	}
 }
 
 // change lets the space's WebDAV change p, moving the etags of p and of a destination; a
@@ -725,6 +750,8 @@ func (c *Cloud) propfind(w http.ResponseWriter, r *http.Request, s *space, p str
 var (
 	namePattern    = regexp.MustCompile(`name:"\*([^"]*)\*"`)
 	contentPattern = regexp.MustCompile(`content:"([^"]*)"`)
+	// a word of the search tool, by name or text; every one must match
+	wordPattern = regexp.MustCompile(`\(name:"\*([^"]*)\*" OR content:"([^"]*)"\)`)
 )
 
 // search answers a search-files REPORT in the spaces: a file matches when its name holds the name
@@ -766,15 +793,7 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 	}
 	c.mu.Unlock()
 
-	m.onlyFavorites = strings.Contains(rep.Search.Pattern, "is:favorite")
-
-	if g := namePattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-		m.name = strings.ToLower(g[1])
-	}
-
-	if g := contentPattern.FindStringSubmatch(rep.Search.Pattern); g != nil {
-		m.content = strings.ToLower(g[1])
-	}
+	m.terms(rep.Search.Pattern)
 
 	m.out.WriteString(`<?xml version="1.0" encoding="UTF-8"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 
@@ -801,10 +820,13 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 	_, _ = io.WriteString(w, m.out.String())
 }
 
+// word is a term of the search, found in a name or a text.
+type word struct{ name, content string }
+
 // matcher writes the search's results as it walks the spaces, and keeps them for the Graph
 // search, which answers them as JSON.
 type matcher struct {
-	name, content string
+	words         []word
 	onlyFavorites bool
 	// every file matches, as mediatype:file does
 	every        bool
@@ -823,6 +845,33 @@ type result struct {
 	highlights string
 }
 
+// terms takes the words and is:favorite of the pattern.
+func (m *matcher) terms(pattern string) {
+	m.onlyFavorites = strings.Contains(pattern, "is:favorite")
+
+	for _, g := range wordPattern.FindAllStringSubmatch(pattern, -1) {
+		m.words = append(m.words, word{strings.ToLower(g[1]), strings.ToLower(g[2])})
+	}
+
+	if len(m.words) > 0 {
+		return
+	}
+
+	var w word
+
+	if g := namePattern.FindStringSubmatch(pattern); g != nil {
+		w.name = strings.ToLower(g[1])
+	}
+
+	if g := contentPattern.FindStringSubmatch(pattern); g != nil {
+		w.content = strings.ToLower(g[1])
+	}
+
+	if w != (word{}) {
+		m.words = []word{w}
+	}
+}
+
 func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInfo) error {
 	if m.limit > 0 && m.found >= m.limit {
 		return nil
@@ -834,22 +883,31 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 	}
 
 	favorite := m.favorites[fileID(s.id, p)]
-	byName := m.name != "" && strings.Contains(strings.ToLower(info.Name()), m.name)
-	byText := m.content != "" && strings.Contains(strings.ToLower(text), m.content)
-	every := m.every || m.onlyFavorites && m.name == "" && m.content == ""
+	name, text := strings.ToLower(info.Name()), strings.ToLower(text)
+	// OpenCloud marks every word it finds in the text
+	var marks []string
 
-	if (!byName && !byText && !every) || (m.onlyFavorites && !favorite) {
+	for _, w := range m.words {
+		byName := w.name != "" && strings.Contains(name, w.name)
+		byText := w.content != "" && strings.Contains(text, w.content)
+
+		if !byName && !byText {
+			return nil
+		}
+
+		if byText {
+			marks = append(marks, "<mark>"+w.content+"</mark>")
+		}
+	}
+
+	highlights := strings.Join(marks, " ")
+
+	if (len(m.words) == 0 && !m.onlyFavorites && !m.every) || (m.onlyFavorites && !favorite) {
 		return nil
 	}
 
 	m.found++
 	href := (&url.URL{Path: "/dav/spaces/" + s.id + p}).EscapedPath()
-	highlights := ""
-
-	if byText {
-		highlights = "<mark>" + m.content + "</mark>"
-	}
-
 	m.hits = append(m.hits, result{space: s, path: p, size: info.Size(), favorite: favorite, highlights: highlights})
 
 	fmt.Fprintf(&m.out, `<d:response><d:href>%s</d:href><d:propstat><d:prop><oc:name>%s</oc:name><d:getcontentlength>%d</d:getcontentlength>`+
@@ -950,15 +1008,7 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 	}
 	c.mu.Unlock()
 
-	m.onlyFavorites = strings.Contains(pattern, "is:favorite")
-
-	if g := namePattern.FindStringSubmatch(pattern); g != nil {
-		m.name = strings.ToLower(g[1])
-	}
-
-	if g := contentPattern.FindStringSubmatch(pattern); g != nil {
-		m.content = strings.ToLower(g[1])
-	}
+	m.terms(pattern)
 
 	for _, s := range spaces {
 		walk := func(p string, info fs.FileInfo, err error) error {

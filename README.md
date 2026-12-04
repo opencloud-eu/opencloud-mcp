@@ -42,6 +42,9 @@ In detail, the server lets a client:
 Every tool is listed in [Tools](docs/tools.md). The documents are MCP resources too, with notice
 when one changes.
 
+In a host that speaks MCP Apps, such as LibreChat or Claude, results open in clickable
+[views](docs/tools.md#views); `--views` picks which, or none.
+
 ## What the agent can and cannot do
 
 - **Your permissions, nothing more.** Every request goes to OpenCloud as the signed-in user. The
@@ -71,16 +74,20 @@ aggregations.
 For Claude Desktop, download `opencloud-mcp-<version>.mcpb` from the
 [latest release](https://github.com/opencloud-eu/opencloud-mcp/releases/latest) and open it.
 Claude Desktop asks for the OpenCloud address, your user name and an
-[app token](docs/configuration.md#app-tokens), and keeps the token in the system's keychain.
+[app token](docs/configuration.md#app-tokens), and keeps the token in the system's keychain; it
+also asks whether to offer only the tools that read, and which views to show.
 
 For other clients, the release has the binary for Linux, macOS and Windows on amd64 and arm64.
 
-From source, with [mise](https://mise.jdx.dev) providing Go and the linter:
+From source, with [mise](https://mise.jdx.dev) providing Go, Node and the linter:
 
 ``` console
 mise install
 mise run build      # bin/opencloud-mcp
 ```
+
+The binary embeds the [views](docs/tools.md#views), which `mise run ui` builds from npm packages
+first; every task that builds depends on it, and a bare `go build` without it fails.
 
 Or as a container image:
 
@@ -90,6 +97,8 @@ docker run -i --rm -e OPENCLOUD_URL -e OPENCLOUD_USER -e OPENCLOUD_APP_TOKEN ope
 ```
 
 ## Quick start
+
+### One person, stdio
 
 Create an [app token](docs/configuration.md#app-tokens) for the user, then connect a client.
 
@@ -120,9 +129,14 @@ Claude Desktop, Cursor and other clients that take a JSON config:
 
 To start carefully, add `"args": ["--read-only"]`.
 
+### A team, HTTP with sign-in per request
+
+One server for everyone on the instance, each request signed in as its user, by OpenID Connect or
+an app token: see [Configuration](docs/configuration.md#streamable-http-sign-in-per-request) and
+[Sign-in](docs/sign-in.md).
+
 Any MCP client works, over stdio or streamable HTTP: Claude, LibreChat and Open WebUI as well as
-clients for local models. [Configuration](docs/configuration.md#connect-a-client) has the HTTP
-setup.
+clients for local models. [Configuration](docs/configuration.md#connect-a-client) has every setup.
 
 ## Modes
 
@@ -146,8 +160,8 @@ cp .env.example .env    # then set OPENAI_API_BASE_URL, OPENAI_API_KEY and DEFAU
 mise run demo
 ```
 
-Open http://localhost and sign in as `alice@example.com` / `demo`. The rest is in
-[Demo](docs/demo.md).
+Open http://localhost and sign in as `alice@example.com` / `demo`; LibreChat shows the results in
+the views. The rest is in [Demo](docs/demo.md).
 
 ## At a glance
 
@@ -158,6 +172,7 @@ Open http://localhost and sign in as `alice@example.com` / `demo`. The rest is i
 | Sign-in      | app token (basic auth) or MCP authorization with OpenID Connect and token exchange (RFC 8693) |
 | Tools        | 57 in 10 toolsets, limited with `--toolsets`, read only with `--read-only`  |
 | APIs         | LibreGraph, WebDAV, OCS and the app provider                                |
+| Views        | browser, shares and history for MCP Apps hosts, picked with `--views` |
 | Resources    | documents as `opencloud:///spaces/<space id>/<path>`, with change notices   |
 | Left out     | admin and education routes, credentials, locks, binary uploads; see [why](docs/tools.md#left-out) |
 | Tested with  | OpenCloud 9.2.0, and the rolling release with `--graph-search`              |
@@ -167,7 +182,7 @@ Open http://localhost and sign in as `alice@example.com` / `demo`. The rest is i
 ## Docs
 
 - [Configuration](docs/configuration.md): the settings, the three modes, app tokens, connecting a client
-- [Tools](docs/tools.md): every tool, the documents as resources, and search
+- [Tools](docs/tools.md): every tool, the views, the documents as resources, and search
 - [Sign-in](docs/sign-in.md): app tokens and OpenID Connect per HTTP request
 - [Demo](docs/demo.md): the compose demo and its users
 - [Development](docs/development.md): the tests and the live test against the demo

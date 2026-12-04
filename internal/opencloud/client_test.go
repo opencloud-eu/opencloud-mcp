@@ -390,6 +390,24 @@ func TestNoRequestLeavesTheConfiguredOpenCloud(t *testing.T) {
 	}
 }
 
+func TestNoAppsAndNoTagsAreEmptyLists(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := client(t, srv.URL, token)
+
+	if apps, err := c.Apps(t.Context()); err != nil || apps == nil {
+		t.Errorf("apps %#v: %v", apps, err)
+	}
+
+	if tags, err := c.Tags(t.Context()); err != nil || tags == nil {
+		t.Errorf("tags %#v: %v", tags, err)
+	}
+}
+
 func TestTheTokenNeverPrints(t *testing.T) {
 	c := client(t, "https://cloud.example.com", token)
 	secret := Secret(token)
@@ -476,6 +494,28 @@ func TestTheHeadOfAFileIsRead(t *testing.T) {
 
 	if b, err := c.Head(t.Context(), docs, "restore.md", 1<<10); err != nil || !strings.HasSuffix(string(b), "--snapshot ID.") {
 		t.Errorf("a head past the end %q %v", b, err)
+	}
+}
+
+func TestAFileStillProcessedIsSaid(t *testing.T) {
+	fake, url := cloud(t)
+	c := client(t, url, token)
+	docs := Space{ID: driveID, Name: "Docs"}
+
+	fake.Processing(driveID, "restore.md", true)
+
+	if _, err := c.Read(t.Context(), docs, "restore.md"); !errors.Is(err, ErrProcessing) || !strings.Contains(err.Error(), "still processing \"restore.md\" in the space Docs") {
+		t.Errorf("read: %v", err)
+	}
+
+	if _, err := c.Head(t.Context(), docs, "restore.md", 9); !errors.Is(err, ErrProcessing) {
+		t.Errorf("head: %v", err)
+	}
+
+	fake.Processing(driveID, "restore.md", false)
+
+	if b, err := c.Read(t.Context(), docs, "restore.md"); err != nil || !strings.HasPrefix(string(b), "# Restore") {
+		t.Errorf("read once processed %q %v", b, err)
 	}
 }
 

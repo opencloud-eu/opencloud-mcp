@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -45,13 +46,17 @@ const (
 // the Shares space every account has, holding what others share with it
 const jail = "shares-jail"
 
-// role is one of the sharing roles, for a file, a folder or a space ("root").
-type role struct{ id, name, on string }
+// role is one of the sharing roles, for files, folders or spaces ("root"); as in OpenCloud, one
+// role to view is for files and folders both.
+type role struct {
+	id, name string
+	on       []string
+}
 
 var roles = []role{
-	{"view-file", canView, onFile}, {"edit-file", canEdit, onFile},
-	{"view-folder", canView, onFolder}, {"edit-folder", canEdit, onFolder},
-	{"view-space", canView, onRoot}, {"edit-space", canEdit, onRoot}, {"manage-space", "Can manage", onRoot},
+	{"view", canView, []string{onFile, onFolder}}, {"edit-file", canEdit, []string{onFile}},
+	{"edit-folder", canEdit, []string{onFolder}},
+	{"view-space", canView, []string{onRoot}}, {"edit-space", canEdit, []string{onRoot}}, {"manage-space", "Can manage", []string{onRoot}},
 }
 
 // grant is a share with a user or group, or a link, of the item id.
@@ -172,9 +177,14 @@ func (c *Cloud) userJSON(user string) map[string]any {
 }
 
 func roleJSON(ro role, permissions bool) map[string]any {
-	j := map[string]any{"id": ro.id, keyDisplayName: ro.name, "description": ro.name + " a " + strings.ToLower(ro.on)}
+	j := map[string]any{"id": ro.id, keyDisplayName: ro.name, "description": ro.name + " a " + strings.ToLower(strings.Join(ro.on, " or "))}
 	if permissions {
-		j["rolePermissions"] = []map[string]any{{"condition": "exists @Resource." + ro.on}}
+		perms := make([]map[string]any, 0, len(ro.on))
+		for _, on := range ro.on {
+			perms = append(perms, map[string]any{"condition": "exists @Resource." + on})
+		}
+
+		j["rolePermissions"] = perms
 	}
 
 	return j
@@ -264,7 +274,7 @@ func (c *Cloud) permissions(w http.ResponseWriter, r *http.Request, user string,
 		allowed := []map[string]any{}
 
 		for _, ro := range roles {
-			if ro.on == on {
+			if slices.Contains(ro.on, on) {
 				allowed = append(allowed, roleJSON(ro, false))
 			}
 		}
@@ -362,7 +372,7 @@ func (c *Cloud) invite(w http.ResponseWriter, s *space, item, on string, body ma
 		ro, _ = rs[0].(string)
 	}
 
-	if !slices.ContainsFunc(roles, func(x role) bool { return x.id == ro && x.on == on }) {
+	if !slices.ContainsFunc(roles, func(x role) bool { return x.id == ro && slices.Contains(x.on, on) }) {
 		graphError(w, http.StatusBadRequest, "role not applicable to this resource")
 
 		return
@@ -386,6 +396,13 @@ func (c *Cloud) invite(w http.ResponseWriter, s *space, item, on string, body ma
 
 		if to == "" {
 			graphError(w, http.StatusBadRequest, "recipient not found")
+
+			return
+		}
+
+		// OpenCloud names the grantee by its internal ids
+		if slices.ContainsFunc(c.grants, func(g *grant) bool { return g.item == item && g.to == to }) {
+			graphError(w, http.StatusConflict, "error creating share: error: already exists: grantee:{opaque_id:\""+id+"\"}")
 
 			return
 		}
@@ -530,6 +547,8 @@ func (c *Cloud) sharing(w http.ResponseWriter, r *http.Request, user string) boo
 			for _, g := range c.grants {
 				if g.item == item {
 					if it := c.sharedItem(g); it != nil {
+						// OpenCloud links what the user shares, but not what others share with the user
+						it[keyWebURL] = "https://cloud.example.com/f/" + url.PathEscape(g.item)
 						it["permissions"] = byItem[item]
 						value = append(value, it)
 					}

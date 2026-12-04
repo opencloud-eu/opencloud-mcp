@@ -1,0 +1,23 @@
+{
+  "structuredContent": {
+    "filter": {
+      "query": "restore"
+    },
+    "hits": [
+      {
+        "favorite": true,
+        "highlights": "\u003cmark\u003erestore\u003c/mark\u003e",
+        "id": "storage$docs!2f726573746f72652e6d64",
+        "link": "https://cloud.example.com/f/storage$docs%212f726573746f72652e6d64",
+        "path": "restore.md",
+        "score": 1,
+        "size": 122,
+        "space": "storage$docs",
+        "spaceName": "Docs"
+      }
+    ],
+    "query": "(name:\"*restore*\" OR content:\"restore\")",
+    "total": 1
+  },
+  "view": "browser"
+}

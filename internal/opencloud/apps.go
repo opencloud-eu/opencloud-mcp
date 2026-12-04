@@ -41,7 +41,8 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		return nil, fmt.Errorf("the apps: %w", err)
 	}
 
-	var out []App
+	// a list, never nil: a view tells its page by the list, and nil reads as null
+	out := []App{}
 
 	for _, m := range list.MIMETypes {
 		for _, p := range m.Providers {
@@ -82,6 +83,10 @@ func (c *Client) OpenInApp(ctx context.Context, sp Space, p, app string) (string
 
 	q := url.Values{"file_id": {it.GetId()}}
 	if app = strings.TrimSpace(app); app != "" {
+		if app, err = c.appNamed(ctx, app); err != nil {
+			return "", err
+		}
+
 		q.Set("app_name", app)
 	}
 
@@ -94,6 +99,39 @@ func (c *Client) OpenInApp(ctx context.Context, sp Space, p, app string) (string
 	}
 
 	return answer.URI, nil
+}
+
+// appNamed is the name of the app as OpenCloud knows it, in any case or by the start of the name
+// that only it has, as Collabora for CollaboraOnline; OpenCloud answers 500 "Error contacting the
+// requested application" for a name it does not know, even one in another case.
+func (c *Client) appNamed(ctx context.Context, name string) (string, error) {
+	apps, err := c.Apps(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	var names, starting []string
+
+	for _, a := range apps {
+		if strings.EqualFold(a.Name, name) {
+			return a.Name, nil
+		}
+
+		if strings.HasPrefix(strings.ToLower(a.Name), strings.ToLower(name)) {
+			starting = append(starting, a.Name)
+		}
+
+		names = append(names, a.Name)
+	}
+
+	switch {
+	case len(starting) == 1:
+		return starting[0], nil
+	case len(names) == 0:
+		return "", fail(ErrNotFound, "OpenCloud has no apps to open files with")
+	}
+
+	return "", fail(ErrNotFound, "there is no app %q; there are %s", name, strings.Join(names, ", "))
 }
 
 // CreateDocument makes the empty document p of the space, of a type its extension names that an

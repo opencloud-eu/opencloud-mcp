@@ -11,47 +11,56 @@ import (
 )
 
 func (t *tools) spaceTools(s *mcp.Server) {
+	t.addBrowser(s)
+	t.addShares(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_spaces",
 		Title:       "List the spaces",
-		Description: "List the OpenCloud spaces the user sees: the personal space, project spaces and shares, each with its name and id.",
+		Description: "List the OpenCloud spaces the user sees: the personal space, project spaces and shares, each with its name and id." + inView,
 		Annotations: readOnly("List the spaces"),
+		Meta:        withView(browserView),
 	}, t.listSpaces)
 
 	add(t, s, &mcp.Tool{
 		Name:        "get_space",
 		Title:       "Get a space",
-		Description: "Get a space with its description, quota and use, and the paths of its readme and image.",
+		Description: "Get a space with its description, quota and use, and the paths of its readme and image." + inView,
 		Annotations: readOnly("Get a space"),
+		Meta:        withView(browserView),
 	}, t.getSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:  "create_space",
 		Title: "Create a space",
 		Description: "Create a project space with a name, a description and a quota; the user becomes its manager. Needs the " +
-			"permission to create spaces.",
+			"permission to create spaces." + inView,
 		Annotations: adds("Create a space"),
+		Meta:        withView(browserView),
 	}, t.createSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "update_space",
 		Title:       "Update a space",
-		Description: "Change the name, description, readme, image or quota of a space; a field left out stays as it is.",
+		Description: "Change the name, description, readme, image or quota of a space; a field left out stays as it is." + inView,
 		Annotations: idempotent(changes("Update a space")),
+		Meta:        withView(browserView),
 	}, t.updateSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "disable_space",
 		Title:       "Disable a space",
-		Description: "Disable a project space: its members lose access until restore_space, its content stays.",
+		Description: "Disable a project space: its members lose access until restore_space, its content stays." + inView,
 		Annotations: idempotent(changes("Disable a space")),
+		Meta:        withView(browserView),
 	}, t.disableSpace)
 
 	add(t, s, &mcp.Tool{
 		Name:        "restore_space",
 		Title:       "Restore a space",
-		Description: "Enable a disabled project space again.",
+		Description: "Enable a disabled project space again." + inView,
 		Annotations: idempotent(adds("Restore a space")),
+		Meta:        withView(browserView),
 	}, t.restoreSpace)
 
 	add(t, s, &mcp.Tool{
@@ -64,35 +73,39 @@ func (t *tools) spaceTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:        "list_space_members",
 		Title:       "List the members of a space",
-		Description: "List who has access to a space, each with their role and the id of the permission, and its links.",
+		Description: "List who has access to a space, each with their role and the id of the permission, and its links." + inView,
 		Annotations: readOnly("List the members of a space"),
+		Meta:        withView(sharesView),
 	}, t.listSpaceMembers)
 
 	add(t, s, &mcp.Tool{
 		Name:        "add_space_member",
 		Title:       "Add a member to a space",
-		Description: "Give a user or group access to a project space with a role.",
+		Description: "Give a user or group access to a project space with a role." + inView,
 		Annotations: adds("Add a member to a space"),
+		Meta:        withView(sharesView),
 	}, t.addSpaceMember)
 
 	add(t, s, &mcp.Tool{
 		Name:        "update_space_member",
 		Title:       "Update a member of a space",
-		Description: "Change the role or expiry of a member of a project space.",
+		Description: "Change the role or expiry of a member of a project space." + inView,
 		Annotations: idempotent(changes("Update a member of a space")),
+		Meta:        withView(sharesView),
 	}, t.updateSpaceMember)
 
 	add(t, s, &mcp.Tool{
 		Name:        "remove_space_member",
 		Title:       "Remove a member from a space",
-		Description: "Take a member's access to a project space away.",
+		Description: "Take a member's access to a project space away." + inView,
 		Annotations: idempotent(changes("Remove a member from a space")),
+		Meta:        withView(sharesView),
 	}, t.removeSpaceMember)
 }
 
 type (
 	spaces struct {
-		Spaces []opencloud.Space `json:"spaces"`
+		Spaces []opencloud.SpaceInfo `json:"spaces"`
 	}
 
 	space struct {
@@ -140,7 +153,7 @@ func (t *tools) listSpaces(ctx context.Context, req *mcp.CallToolRequest, _ stru
 		return nil, spaces{}, err
 	}
 
-	all, err := c.Spaces(ctx)
+	all, err := c.SpaceInfos(ctx)
 	if err != nil {
 		return nil, spaces{}, err
 	}
@@ -263,30 +276,47 @@ func (t *tools) updateSpace(ctx context.Context, req *mcp.CallToolRequest, in ed
 	return text("Changed the space " + spaceInfo(got)), got, nil
 }
 
-func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
+func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
 	if err := c.DisableSpace(ctx, sp); err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
-	return text(fmt.Sprintf("The space %s is disabled; restore_space enables it again, delete_space deletes it for good.", sp.Name)), nil, nil
+	sp.Disabled = true
+
+	return t.spaceShown(ctx, c, sp, fmt.Sprintf("The space %s is disabled; restore_space enables it again, delete_space deletes it for good.", sp.Name))
 }
 
-func (t *tools) restoreSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
+func (t *tools) restoreSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
 	if err := c.RestoreSpace(ctx, sp); err != nil {
-		return nil, nil, err
+		return nil, opencloud.SpaceInfo{}, err
 	}
 
-	return text(fmt.Sprintf("The space %s is enabled.", sp.Name)), nil, nil
+	sp.Disabled = false
+
+	return t.spaceShown(ctx, c, sp, fmt.Sprintf("The space %s is enabled.", sp.Name))
+}
+
+// spaceShown is the result of a change of the space sp: the sentence, and the space read again for
+// the view, as get_space gives it
+func (t *tools) spaceShown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, done string) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
+	got, err := c.SpaceInfo(ctx, sp)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the space after a change", "space", sp.ID, "err", err)
+		got = opencloud.SpaceInfo{Space: sp}
+	}
+
+	return text(done), got, nil
 }
 
 func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
@@ -302,47 +332,47 @@ func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in sp
 	return text(fmt.Sprintf("The space %s is deleted for good.", sp.Name)), nil, nil
 }
 
-func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.Permissions, error) {
+func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return nil, access{}, err
 	}
 
-	perms, err := c.Permissions(ctx, sp, "")
+	a, err := accessOf(ctx, c, sp, "")
 	if err != nil {
-		return nil, opencloud.Permissions{}, err
+		return nil, access{}, err
 	}
 
-	return text(permissions(perms, "The space has no members and no links.")), perms, nil
+	return text(permissions(a.Grants, a.Roles, "The space has no members and no links.")), a, nil
 }
 
-func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in member) (*mcp.CallToolResult, granted, error) {
+func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in member) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, granted{}, err
+		return nil, access{}, err
 	}
 
 	return t.invite(ctx, c, sp, "", []string{in.Recipient}, in.Role, in.Expires)
 }
 
-func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in membership) (*mcp.CallToolResult, opencloud.Grant, error) {
+func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in membership) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, opencloud.Grant{}, err
+		return nil, access{}, err
 	}
 
 	return t.update(ctx, c, sp, "", in.Permission, in.Role, "", "", in.Expires)
 }
 
-func (t *tools) removeSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in revocation) (*mcp.CallToolResult, any, error) {
+func (t *tools) removeSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in revocation) (*mcp.CallToolResult, access, error) {
 	c, sp, _, err := t.at(ctx, req, in.Space, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
 	if err := c.RemovePermission(ctx, sp, "", in.Permission); err != nil {
-		return nil, nil, err
+		return nil, access{}, err
 	}
 
-	return text(fmt.Sprintf("Removed %s from %s.", in.Permission, sp.Name)), nil, nil
+	return t.shown(ctx, c, sp, "", text(fmt.Sprintf("Removed %s from %s.", in.Permission, sp.Name)))
 }

@@ -21,14 +21,15 @@ versions and previews.
 
 The errors say what went wrong in a sentence a model can pass on: the token was refused, there is
 no such space, the file is not in the space, the path leads outside the space (`../` is refused,
-never folded back in), the path is taken and nothing is to be overwritten, or the user may not do
-it there, like a viewer writing.
+never folded back in), the path is taken and nothing is to be overwritten, the user may not do
+it there, like a viewer writing, or OpenCloud still processes a file just uploaded, as it scans it
+or extracts its text, and gives it out a moment later.
 
 ## Spaces
 
 | Tool                  | Kind    | API   | What it does                                                                       |
 | --------------------- | ------- | ----- | ---------------------------------------------------------------------------------- |
-| `list_spaces`         | reads   | Graph | the spaces the user sees: personal, project spaces, shares, with name, id and etag |
+| `list_spaces`         | reads   | Graph | the spaces the user sees: personal, project spaces, shares, with name, id, etag, quota and link |
 | `get_space`           | reads   | Graph | one space with description, quota and use, readme and image                        |
 | `create_space`        | adds    | Graph | a project space with name, description and quota                                   |
 | `update_space`        | changes | Graph | name, description, readme, image or quota of a space                               |
@@ -44,7 +45,7 @@ it there, like a viewer writing.
 
 | Tool              | Kind    | API    | What it does                                                                                         |
 | ----------------- | ------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes                                       |
+| `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes, types, tags and links                |
 | `read_file`       | reads   | WebDAV | a file as text: markdown, text, CSV as written, a PDF by its text layer                              |
 | `read_section`    | reads   | WebDAV | one section of a markdown document by its heading                                                    |
 | `write_file`      | changes | WebDAV | creates a text file with its folders, or replaces one                                                |
@@ -73,6 +74,9 @@ it there, like a viewer writing.
 | `restore_from_trash` | adds    | WebDAV | brings a deleted item back                     |
 | `delete_from_trash`  | changes | WebDAV | deletes one item from the trash for good       |
 | `empty_trash`        | changes | WebDAV | deletes everything in the trash for good       |
+
+A share received has no trash of its own: what is deleted in it is in the trash of the space it is
+shared from, and `list_trash` of all spaces passes it by.
 
 ## Versions
 
@@ -174,9 +178,147 @@ the folder up to the typed path's last `/`.
 - A client can notice changes cheaply without a listen: the `etag` of a space in `list_spaces` and
   `list_documents` moves with anything inside it, and each resource's `size` and `lastModified`
   move with the document.
+- The cache hints of 2026-07-28 (`ttlMs`, `cacheScope`) are `private` on every result. The tool
+  and template lists, `server/discover`, the views and the query guide may be kept for five
+  minutes; the documents and `resources/list` are stale at once.
 
 The older `resources/subscribe` is answered, but the stateless server has no stream to tell a
 change on; a client of that revision re-reads.
+
+## Views
+
+A host that speaks [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) shows the result
+of some tools in a view of its own instead of the text alone; any other client reads the text, as
+before. A tool with a view names it in `_meta.ui.resourceUri`, the view is a resource of type
+`text/html;profile=mcp-app`, and the page draws the tool's `structuredContent`. The view's own
+`_meta.ui` comes in the listing and in the document of `resources/read`, where hosts such as
+LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CSP's
+`resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
+the CSP names.
+Every tool result names the tools the server offers in `_meta["opencloud.eu/tools"]`, and a view
+offers a click only where its tool is among them: under `--read-only` or `--toolsets` the actions
+of the left-out tools are not there. Where a host passes no `_meta`, a view offers every click its
+host allows.
+
+Every view has back and refresh as icons at the top right. Back shows the host's result again
+without a call, after clicks that moved away from it. Refresh reads the page anew: a result of a
+tool that only reads names its call in `_meta["opencloud.eu/again"]`, as a host need not tell a
+view which tool called it, and the view repeats that. A change names none and is never repeated:
+the view reads the folder, space or shares it showed instead, and where there is nothing to read,
+refresh is disabled.
+
+Which views there are is decided twice:
+
+- `--views` names the views the server offers, `browser`, `shares` and `history`, all
+  by default, `none` for none. A tool whose view is left out has no `_meta.ui` and answers as text
+  alone, and its description says nothing of a view; with no tool in a view the server gives no
+  instructions.
+- A client says whether it shows views: MCP Apps has it name the extension
+  `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app` in its capabilities. A
+  client that does not gets the tools without views, and no instructions. Whether to show views
+  is the host's setting, per user where the host has one.
+
+The server learns a client's capabilities from `initialize` on stdio, and from every request of a
+client that sends them in `_meta`, as the protocol of 2026-07-28 does. Over HTTP the server keeps
+no session, so a client of an older protocol names them only in `initialize`: it gets the
+instructions as its capabilities say, and the tools with their views, as if it showed them. For a
+client like that which shows none, `--views none` leaves them out.
+
+The tools that list spaces, folders or files share one view, `ui://opencloud/browser`, as a host
+such as LibreChat shows one view at a time. The view tells the tools' results apart by their shape
+and starts each under a breadcrumb from Spaces:
+
+| Tool                        | What it shows                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `list_spaces`               | the spaces as tiles, personal first, each with its quota, a disabled one or a vault marked              |
+| `get_space`                 | a space with its description, its quota as a bar, readme and link; a vault marked, no browsing          |
+| `list_folder`               | a folder as a table, folders first, sortable by name, size and change, with tags                        |
+| `get_item`                  | a file or folder: type, size, change, tags, shares, what the user may do, and a photo's details         |
+| `search`, `list_favorites`  | the hits as a table, best first, each with its space and folder and the words that matched              |
+| `list_tags`                 | the tags in use, each a button that searches for it                                                     |
+| `list_documents`            | the readable documents of a space as a table, each with its title, opening its details                  |
+| `list_apps`                 | the apps OpenCloud opens files with as a table, with the types each opens and creates                   |
+| `list_trash`                | the trash as a table, newest first, each with its space and folder, sortable by name, size and deletion |
+| `list_shared_with_me`       | what others share as a table: by whom, the role, and whether it is accepted or hidden                   |
+| `list_shared_by_me`         | what the user shares as a table, each with the people, their roles and its links, opening in OpenCloud  |
+| `read_file`, `read_section` | the text: markdown rendered, other text as written, with a button that opens the file in OpenCloud      |
+| `preview_image`             | the picture of the file, with a button that opens it in OpenCloud                                       |
+
+A change shows its result in the browser too. `create_space`, `update_space`, `disable_space` and
+`restore_space` show the space as `get_space` does, read again after the change, a disabled one
+marked. `write_file`, `create_folder`, `move_item`, `copy_item` and `delete_item` show the folder
+the item is in after, as `list_folder` does, with its path in `changed` and its row marked; a copy
+into another space shows the folder there, and a deleted item leaves its folder without a mark.
+`restore_from_trash`, `restore_version`, `add_tags` and `remove_tags` show the folder of the item
+the same way; the tags the item has after `add_tags` or `remove_tags` are in their text and on its row.
+When that read fails, the view shows less, and the change still counts as done.
+
+A document reads the same wherever it opens, from `read_file`, `read_section` or a click on Read:
+markdown rendered with GitHub's tables, strikethrough and task lists, other text as written, under
+the breadcrumb to its folder. The view gets the text as the model does, cut at the same length,
+without the outline; a link in the markdown opens through the host, an image shows its words.
+
+`list_permissions` and `list_space_members` show who has access in `ui://opencloud/shares`, under
+the name of the file, folder or space and a button that opens it in OpenCloud: people and groups
+with their roles, then the links with their kind, a lock for a password, and their address with a
+button that copies it. Each shows its expiry. The view asks for `clipboardWrite` in its
+`_meta.ui.permissions`; where the host's frame refuses the clipboard anyway, the button goes and the
+address stays to select. `share_item`, `create_link`, `update_permission`, `set_link_password`,
+`remove_permission` and the tools that add, update or remove a space member show their result there
+too: all shares and links of the item read again after the change, with the ones it made or changed
+marked by their ids in `changed`. A password never comes back, a link only says it has one. `get_me`
+shows the user there with login, language and groups, and `find_users` and `find_groups` the people
+they found for what was looked for.
+
+`list_versions` and `list_activities` show a timeline in `ui://opencloud/history`, under the name of
+the file, folder or space, its space and folder. `list_versions` puts the file as it is now on top,
+with a button that opens it in OpenCloud, then each earlier version, newest first, with its size and
+when it was written; when the file itself cannot be read, the versions show alone. `read_version`
+shows what changed from the version to the file now, line by line, with long runs of lines both
+share folded; it reads the file too, and its text for the model is the version alone. When the
+file now cannot be read as text, the view shows the version as written. `list_activities` shows
+who did what and when, newest first, each with the initials of who did it.
+`list_notifications` shows the user's notifications there too, newest first, each with what it is
+about and when. When the host offers `serverTools`, each has a button that dismisses it with
+`dismiss_notifications`, which the host may confirm first; `dismiss_notifications` shows the
+notifications left after it.
+
+A view is one page with its script and style inline and fetches nothing: the host loads it in a
+sandboxed frame, and everything it shows comes through the host from the tool's result. When the
+host offers `serverTools`, a click moves within the view by calling the tools through the host: a
+tile opens its space with `get_space`, the breadcrumb, a folder or a hit's folder opens with
+`list_folder`, and Spaces with `list_spaces`. Otherwise a click opens OpenCloud, and a file always
+does. A row of a folder, of hits or of documents has a menu: for a document the server reads as
+text, Read, when the host offers `serverResources`, which reads the document's
+[resource](#resources) and shows it in place, markdown as markdown; Open in OpenCloud, and when the
+host offers
+`serverTools`, Details, which shows the item with `get_item`, for a file Open in app, which follows
+the link `open_in_app` gives, Rename, which asks for the new name and calls `move_item`, and Delete,
+which asks first and calls `delete_item`. A folder has a New folder button then, which asks for the
+name and calls `create_folder`. The view asks in a dialog of its own, since a host's prompt before a
+tool shows only its arguments. A row of the trash has one too: Restore by `restore_from_trash`,
+which shows the folder it is back in, and Delete for good, which asks first and calls
+`delete_from_trash`; the trash of one space has an Empty trash button, which asks first and calls
+`empty_trash`. Both show the trash read again after. A search has filter chips over its hits, for
+the type, the tags of the hits and when it changed, and each change searches again with what
+`search` was asked otherwise. A row of what others share has a menu when the host offers
+`serverTools`: Accept or Decline, and Hide or Show, by `accept_share`, `decline_share` and
+`hide_share`, and the row takes the share as the tool gives it after. Views are React components
+with shadcn/ui on the official ext-apps SDK, in OpenCloud's light or dark colors as the host's theme
+says and in the host's font; `mise run ui` builds them, see [Install](../README.md#install). They
+speak the language of the host's `locale`, German or English, and English for any other; a date
+takes the locale as it is. A language is one file in `internal/tools/ui/src/locales`. What OpenCloud
+and the server write, like an error, an activity or a role, stays as they write it.
+
+A host shows the view to the user, but hands the model only the result's text, and the model
+lists it again below the view, a document read too. The server's instructions and the descriptions
+of these tools both tell it not to, and point to a single `search` with the space, the folder and
+`type` file for every file below a folder instead of a `list_folder` per folder, as every call opens
+a view of its own.
+Both, as a host may pass either: LibreChat fetches a server's instructions only when it connects at
+its start, which it cannot for a server behind OAuth; the demo gives it their text as
+`serverInstructions` instead. LibreChat v0.8.9 asks the user before every tool a view calls, but
+not before a resource it reads, and opens no view by itself; neither can be turned off.
 
 ## Search
 
@@ -196,7 +338,7 @@ on both of its engines, bleve and OpenSearch, joined by `AND`:
 
 | Input                             | Term                                                           |
 | --------------------------------- | -------------------------------------------------------------- |
-| `query`                           | `(name:"*words*" OR content:"words")`                          |
+| `query`                           | `(name:"*word*" OR content:"word")` for each word              |
 | `kql`                             | `(the query)`, as it is                                        |
 | `folder`                          | `path:"./folder"`, the folder and below                        |
 | `tags`                            | `tag:("tag")` for each                                         |

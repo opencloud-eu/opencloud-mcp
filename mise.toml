@@ -1,20 +1,33 @@
 [tools]
 go = "1.27.4"
 golangci-lint = "2.15.0"
-# for the MCP bundle only, mise run mcpb
 node = "24.22.3"
+# for the MCP bundle only, mise run mcpb
 "npm:@anthropic-ai/mcpb" = "2.1.2"
+
+[tasks.ui]
+description = "the MCP Apps views: each component of internal/tools/ui/src/views built by Vite into one HTML file, which go:embed takes"
+sources = ["package-lock.json", "vite.config.js", "go.mod", "internal/tools/ui/src/**/*"]
+outputs = ["internal/tools/ui/dist/*.html"]
+run = [
+  "npm ci --no-audit --no-fund",
+  "rm -rf internal/tools/ui/dist",
+  'for view in internal/tools/ui/src/views/*.jsx; do VIEW="$(basename "$view" .jsx)" node_modules/.bin/vite build; done',
+]
 
 [tasks.build]
 description = "the opencloud-mcp binary in bin/"
+depends = ["ui"]
 run = "go build -trimpath -o bin/opencloud-mcp ./cmd/opencloud-mcp"
 
 [tasks.test]
-description = "the unit tests against the in-repo fake OpenCloud, and the live test, which skips without a local OpenCloud"
-run = "go test -race ./..."
+description = "the unit tests against the in-repo fake OpenCloud, the live test, which skips without a local OpenCloud, and the views' tests with Vitest"
+depends = ["ui"]
+run = ["go test -race ./...", "node_modules/.bin/vitest run"]
 
 [tasks."test:live"]
 description = "the tests with the live test against the compose demo, as alice with bob as the second user"
+depends = ["ui"]
 run = '''
 eval "$(docker compose logs --no-log-prefix app-tokens | grep '^export ' | tail -n 2)"
 go test -race -count=1 ./...
@@ -22,16 +35,19 @@ go test -race -count=1 ./...
 
 [tasks.demo]
 description = "the demo at http://localhost in the foreground, Ctrl-C stops it: OpenCloud, Rauthy, Collabora, Tika, this server and LibreChat"
+depends = ["ui"]
 run = "docker compose up --build"
 
 # LibreChat depends on this server, so demo:env starts it too, only without its log
 [tasks."demo:env"]
 description = "the demo without this server's log in the foreground, Ctrl-C stops it; demo:mcp beside it"
+depends = ["ui"]
 run = "docker compose up --build --no-attach mcp"
 
 # --no-deps keeps Ctrl-C to this server, the rest of the demo stays up
 [tasks."demo:mcp"]
 description = "this server rebuilt into the running demo, with its log in the foreground"
+depends = ["ui"]
 run = "docker compose up --build --no-deps mcp"
 
 [tasks."demo:tokens"]
@@ -48,6 +64,7 @@ run = "go mod tidy -diff"
 
 [tasks.dist]
 description = "the release binaries for Linux, macOS and Windows on amd64 and arm64 in dist/, VERSION names them"
+depends = ["ui"]
 env = { CGO_ENABLED = "0" }
 run = '''
 version=${VERSION:-dev}
@@ -87,14 +104,17 @@ rm -rf "$stage"
 
 [tasks.lint]
 description = "go vet and golangci-lint"
+depends = ["ui"]
 run = ["go vet ./...", "golangci-lint run ./..."]
 
 [tasks.image]
 description = "the container image opencloud-mcp:dev"
+depends = ["ui"]
 run = "docker build -t opencloud-mcp:dev ."
 
 [tasks.run]
 description = "the server on stdio, configured by OPENCLOUD_URL, OPENCLOUD_USER and OPENCLOUD_APP_TOKEN"
+depends = ["ui"]
 run = "go run ./cmd/opencloud-mcp"
 
 [tasks.kql]

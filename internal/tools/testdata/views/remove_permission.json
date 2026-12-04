@@ -1,0 +1,27 @@
+{
+  "structuredContent": {
+    "folder": true,
+    "grants": [],
+    "link": "https://cloud.example.com/f/storage$docs%212f677569646573",
+    "path": "guides",
+    "roles": [
+      {
+        "description": "Can view a file or folder",
+        "id": "view",
+        "name": "Can view"
+      },
+      {
+        "description": "Can edit a folder",
+        "id": "edit-folder",
+        "name": "Can edit"
+      }
+    ],
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "shares"
+}

@@ -1,0 +1,22 @@
+{
+  "structuredContent": {
+    "favorite": true,
+    "id": "storage$docs!2f726573746f72652e6d64",
+    "link": "https://cloud.example.com/f/storage$docs%212f726573746f72652e6d64",
+    "mimeType": "text/markdown",
+    "modified": "2026-01-15T09:30:00Z",
+    "path": "restore.md",
+    "permissions": [
+      "content/read",
+      "standard/delete",
+      "deleted/delete"
+    ],
+    "size": 122,
+    "space": "storage$docs",
+    "spaceName": "Docs",
+    "tags": [
+      "final"
+    ]
+  },
+  "view": "browser"
+}

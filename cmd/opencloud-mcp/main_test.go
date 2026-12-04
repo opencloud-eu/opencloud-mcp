@@ -49,7 +49,7 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.graphSearch {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil || cfg.graphSearch {
 		t.Errorf("per request %+v %v", cfg, err)
 	}
 
@@ -70,12 +70,16 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 		t.Errorf("toolsets %+v %v", cfg, err)
 	}
 
-	e = env(map[string]string{envURL: "https://cloud.example.com", envIssuer: "https://id.example.com/", envResource: "https://mcp.example.com/mcp",
-		envClientID: "mcp", envClientSecret: secret, envExchangeAud: "web", envExchangeScp: "openid profile"})
+	cfg, err = configure([]string{"--views", " Browser, history,,"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.views, []string{"browser", "history"}) {
+		t.Errorf("views %+v %v", cfg, err)
+	}
 
-	cfg, err = configure([]string{"--listen", ":8090", "--oidc-exchange-scope", "openid"}, e, io.Discard)
-	if err != nil || cfg.oidc.ExchangeAudience != "web" || cfg.oidc.ExchangeScope != "openid" {
-		t.Errorf("exchange %+v %v", cfg.oidc, err)
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envViews: " None"})
+
+	cfg, err = configure(nil, e, io.Discard)
+	if err != nil || cfg.views == nil || len(cfg.views) != 0 {
+		t.Errorf("no views %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envScopes: " openid  profile email groups "})
@@ -83,6 +87,14 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	cfg, err = configure([]string{"--listen", ":8090"}, e, io.Discard)
 	if err != nil || !slices.Equal(cfg.oidc.Scopes, []string{"openid", "profile", "email", "groups"}) {
 		t.Errorf("scopes %+v %v", cfg.oidc, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envIssuer: "https://id.example.com/", envResource: "https://mcp.example.com/mcp",
+		envClientID: "mcp", envClientSecret: secret, envExchangeAud: "web", envExchangeScp: "openid profile"})
+
+	cfg, err = configure([]string{"--listen", ":8090", "--oidc-exchange-scope", "openid"}, e, io.Discard)
+	if err != nil || cfg.oidc.ExchangeAudience != "web" || cfg.oidc.ExchangeScope != "openid" {
+		t.Errorf("exchange %+v %v", cfg.oidc, err)
 	}
 }
 
@@ -181,6 +193,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
+		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, shares, history, or none`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envGraph: "sometimes"}), `OPENCLOUD_MCP_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},

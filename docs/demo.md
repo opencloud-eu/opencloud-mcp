@@ -12,12 +12,14 @@ Every password is `demo`. Plain HTTP with public secrets: local use only.
 3. Open http://localhost and sign in as `alice@example.com` / `demo`. A new chat starts with the
    model spec OpenCloud, which has the MCP server opencloud selected; on its first use, sign in at
    Rauthy with the same `alice@example.com` / `demo`. Another model of the API needs opencloud
-   picked in the chat's MCP menu.
+   picked in the chat's MCP menu. A tool with a [view](tools.md#views), such as `get_space`,
+   leaves an **Open app** button below the answer.
 
 Things to ask as alice, each on the seed below:
 
 - "I'm back from holiday. Show me my to-do list."
-- "Show me my spaces." Then "What is the brief of the spring campaign in Marketing?"
+- "Show me my spaces." Then click through Marketing to `campaigns/spring-2026/brief.md` in the
+  view, without the model.
 - "Do I have any notifications, and what did others share with me?" bob's handover.
 - "What are my favorites?"
 - "Who did what in my folder trip-lisbon lately?"
@@ -42,6 +44,7 @@ Things to ask as alice, each on the seed below:
 | http://id.localhost/auth/v1 | Rauthy      | `admin@localhost`, `demo`                              |
 | http://mcp.localhost/mcp    | this server | through LibreChat, or `mise run demo:tokens`           |
 | http://collabora.localhost  | Collabora   | through OpenCloud                                      |
+| http://sandbox.localhost    | the views   | none, LibreChat frames them                            |
 
 A [Caddy](https://caddyserver.com) proxy on `127.0.0.1:80` serves all of them, so port 80 must be
 free. Open each address exactly as written: OpenCloud's web UI loads its config from

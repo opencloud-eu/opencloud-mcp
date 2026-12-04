@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -16,34 +17,41 @@ import (
 )
 
 func (t *tools) fileTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_folder",
 		Title:       "List a folder",
-		Description: "List the files and folders in a folder of a space, with their sizes.",
+		Description: t.listFolderDescription(),
 		Annotations: readOnly("List a folder"),
+		Meta:        withView(browserView),
 	}, t.listFolder)
 
 	add(t, s, &mcp.Tool{
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
-			"A document past 100000 characters is cut, a markdown one with its outline for read_section.",
+			"For one section of a markdown document, read_section reads only that. " +
+			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + textInView,
 		Annotations: readOnly("Read a file"),
+		Meta:        withView(browserView),
 	}, t.readFile)
 
 	add(t, s, &mcp.Tool{
 		Name:  "read_section",
 		Title: "Read a section of a document",
 		Description: "Read one section of a markdown document by its heading, with everything under it down to the next heading " +
-			"of its level. The exact heading wins, else the first that contains the words.",
+			"of its level. The exact heading wins, else the first that contains the words." + textInView,
 		Annotations: readOnly("Read a section of a document"),
+		Meta:        withView(browserView),
 	}, t.readSection)
 
 	add(t, s, &mcp.Tool{
 		Name:        "write_file",
 		Title:       "Write a file",
-		Description: "Write a text file into a space, creating its folders. Replaces a file of that path.",
+		Description: "Write a text file into a space, creating its folders. Replaces a file of that path." + inView,
 		Annotations: idempotent(changes("Write a file")),
+		Meta:        withView(browserView),
 	}, t.writeFile)
 
 	add(t, s, &mcp.Tool{
@@ -52,37 +60,42 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Description: "Get a file or folder, by its path or by its id as search, a share, an activity or a notification names it, " +
 			"with its space and path, size, last modification, permissions and tags, " +
 			"whether it is a favorite, how it is shared, the photo or audio details OpenCloud has of it " +
-			"and the link that opens it in OpenCloud.",
+			"and the link that opens it in OpenCloud." + inView,
 		Annotations: readOnly("Get a file or folder"),
+		Meta:        withView(browserView),
 	}, t.getItem)
 
 	add(t, s, &mcp.Tool{
 		Name:        "create_folder",
 		Title:       "Create a folder",
-		Description: "Create a folder in a space, with the folders above it.",
+		Description: "Create a folder in a space, with the folders above it." + inView,
 		Annotations: idempotent(adds("Create a folder")),
+		Meta:        withView(browserView),
 	}, t.createFolder)
 
 	add(t, s, &mcp.Tool{
 		Name:  "move_item",
 		Title: "Move a file or folder",
 		Description: "Move or rename a file or folder within its space, creating the folders on the way. OpenCloud moves " +
-			"nothing from one space to another: copy_item into the other space, then delete_item.",
+			"nothing from one space to another: copy_item into the other space, then delete_item." + inView,
 		Annotations: changes("Move a file or folder"),
+		Meta:        withView(browserView),
 	}, t.moveItem)
 
 	add(t, s, &mcp.Tool{
 		Name:        "copy_item",
 		Title:       "Copy a file or folder",
-		Description: "Copy a file or folder, within its space or into another one, creating the folders on the way.",
+		Description: "Copy a file or folder, within its space or into another one, creating the folders on the way." + inView,
 		Annotations: changes("Copy a file or folder"),
+		Meta:        withView(browserView),
 	}, t.copyItem)
 
 	add(t, s, &mcp.Tool{
 		Name:        "delete_item",
 		Title:       "Delete a file or folder",
-		Description: "Delete a file or folder into the trash of its space, from where restore_from_trash brings it back.",
+		Description: "Delete a file or folder into the trash of its space, from where restore_from_trash brings it back." + inView,
 		Annotations: changes("Delete a file or folder"),
+		Meta:        withView(browserView),
 	}, t.deleteItem)
 
 	add(t, s, &mcp.Tool{
@@ -104,13 +117,15 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Title:       "Preview an image",
 		Description: "Show an image, or the thumbnail OpenCloud makes of a document, as an image.",
 		Annotations: readOnly("Preview an image"),
+		Meta:        withView(browserView),
 	}, t.previewImage)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_favorites",
 		Title:       "List the favorites",
-		Description: "List the files and folders the user marked as favorites, in one space or in all of them.",
+		Description: "List the files and folders the user marked as favorites, in one space or in all of them." + inView,
 		Annotations: readOnly("List the favorites"),
+		Meta:        withView(browserView),
 	}, t.listFavorites)
 }
 
@@ -120,8 +135,13 @@ type (
 		Path  string `json:"path,omitempty" jsonschema:"a folder of the space, like guides; empty for its top"`
 	}
 
+	// listing is a folder's content, with its space and path for the view's breadcrumb.
 	listing struct {
+		Space   opencloud.Space   `json:"space"`
+		Path    string            `json:"path"`
 		Entries []opencloud.Entry `json:"entries"`
+		// Changed are the paths of the entries a change made or changed, for the view to mark.
+		Changed []string `json:"changed,omitempty"`
 	}
 
 	file struct {
@@ -185,7 +205,12 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 		return nil, listing{}, err
 	}
 
-	entries, err := c.List(ctx, sp, in.Path)
+	dir, err := opencloud.Clean(in.Path)
+	if err != nil {
+		return nil, listing{}, err
+	}
+
+	entries, err := c.List(ctx, sp, dir)
 	if err != nil {
 		return nil, listing{}, err
 	}
@@ -204,16 +229,31 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 		b.WriteString("The folder is empty.")
 	}
 
-	return text(b.String()), listing{Entries: entries}, nil
+	return text(b.String()), listing{Space: sp, Path: dir, Entries: entries}, nil
 }
 
-func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, any, error) {
-	body, err := t.read(ctx, req, in.Space, in.Path)
+// reading is a document as the browser shows it: its text as cut for the model, without the
+// outline the model gets beside it
+type reading struct {
+	Space    opencloud.Space `json:"space"`
+	Path     string          `json:"path"`
+	MIMEType string          `json:"mimeType,omitempty"`
+	Text     string          `json:"text"`
+	Link     string          `json:"link,omitempty"`
+	// Pictured says the result's image is a preview of the file, which the view shows for its text.
+	Pictured bool `json:"pictured,omitempty"`
+}
+
+func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, reading, error) {
+	r, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	return text(asRead(body)), nil, nil
+	out := text(asRead(r.Text))
+	r.Text = clip(r.Text)
+
+	return out, r, nil
 }
 
 // asRead is a document's text as a read gives it: cut past maxText, a cut markdown document
@@ -227,46 +267,48 @@ func asRead(body string) string {
 	return cut
 }
 
-func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
-	body, err := t.read(ctx, req, in.Space, in.Path)
+func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, reading, error) {
+	r, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	section, ok := document.Section(body, in.Heading)
+	section, ok := document.Section(r.Text, in.Heading)
 	if !ok {
-		outline := document.Outline(body)
+		outline := document.Outline(r.Text)
 		if len(outline) == 0 {
-			return nil, nil, fmt.Errorf("%s has no headings; read it whole with read_file", in.Path)
+			return nil, reading{}, fmt.Errorf("%s has no headings; read it whole with read_file", in.Path)
 		}
 
-		return nil, nil, fmt.Errorf("%s has no heading %q; its headings are: %s", in.Path, in.Heading, strings.Join(outline, "; "))
+		return nil, reading{}, fmt.Errorf("%s has no heading %q; its headings are: %s", in.Path, in.Heading, strings.Join(outline, "; "))
 	}
 
-	return text(clip(section)), nil, nil
+	r.Text = clip(section)
+
+	return text(r.Text), r, nil
 }
 
-func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, any, error) {
+func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, listing, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	sp, err := c.Space(ctx, in.Space)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Write(ctx, sp, in.Path, []byte(in.Content)); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	p, err := opencloud.Clean(in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Wrote %s in %s (%d bytes).", p, sp.Name, len(in.Content))), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("Wrote %s in %s (%d bytes).", p, sp.Name, len(in.Content)), p)
 }
 
 func (t *tools) addFavorite(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
@@ -390,92 +432,127 @@ func describe(it opencloud.Item) string {
 	return b.String()
 }
 
-func (t *tools) createFolder(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
+func (t *tools) createFolder(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.MakeFolder(ctx, sp, p); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("%s is a folder in %s.", p, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("%s is a folder in %s.", p, sp.Name), p)
 }
 
-func (t *tools) moveItem(ctx context.Context, req *mcp.CallToolRequest, in relocation) (*mcp.CallToolResult, any, error) {
+func (t *tools) moveItem(ctx context.Context, req *mcp.CallToolRequest, in relocation) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	to, err := opencloud.Clean(in.To)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Move(ctx, sp, p, to, in.Overwrite); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Moved %s to %s in %s.", p, to, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(to), fmt.Sprintf("Moved %s to %s in %s.", p, to, sp.Name), to)
 }
 
-func (t *tools) copyItem(ctx context.Context, req *mcp.CallToolRequest, in transfer) (*mcp.CallToolResult, any, error) {
+func (t *tools) copyItem(ctx context.Context, req *mcp.CallToolRequest, in transfer) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	dst := sp
 	if in.ToSpace != "" {
 		if dst, err = c.Space(ctx, in.ToSpace); err != nil {
-			return nil, nil, err
+			return nil, listing{}, err
 		}
 	}
 
 	to, err := opencloud.Clean(in.To)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Copy(ctx, sp, p, dst, to, in.Overwrite); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Copied %s in %s to %s in %s.", p, sp.Name, to, dst.Name)), nil, nil
+	return t.folderShown(ctx, c, dst, parent(to), fmt.Sprintf("Copied %s in %s to %s in %s.", p, sp.Name, to, dst.Name), to)
 }
 
-func (t *tools) deleteItem(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {
+func (t *tools) deleteItem(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
 	if err := c.Delete(ctx, sp, p); err != nil {
-		return nil, nil, err
+		return nil, listing{}, err
 	}
 
-	return text(fmt.Sprintf("Deleted %s from %s; it is in the trash of %s now.", p, sp.Name, sp.Name)), nil, nil
+	return t.folderShown(ctx, c, sp, parent(p), fmt.Sprintf("Deleted %s from %s; it is in the trash of %s now.", p, sp.Name, sp.Name))
 }
 
-func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in picture) (*mcp.CallToolResult, any, error) {
+// parent is the folder the clean path p is in, empty for the top of the space.
+func parent(p string) string {
+	if dir := path.Dir(p); dir != "." {
+		return dir
+	}
+
+	return ""
+}
+
+// folderShown is the result of a change in the folder dir of the space: the sentence, and the
+// folder read again for the view, with the paths the change made or changed marked
+func (t *tools) folderShown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, dir, done string, changed ...string) (*mcp.CallToolResult, listing, error) {
+	entries, err := c.List(ctx, sp, dir)
+	if err != nil {
+		// the change is done, failing the call would tell the model otherwise; the view shows less
+		t.log.WarnContext(ctx, "reading the folder after a change", "space", sp.ID, "path", dir, "err", err)
+	}
+
+	// an empty list, not none, keeps the view on the folder page
+	if entries == nil {
+		entries = []opencloud.Entry{}
+	}
+
+	return text(done), listing{Space: sp, Path: dir, Entries: entries, Changed: changed}, nil
+}
+
+func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in picture) (*mcp.CallToolResult, reading, error) {
 	size := cmp.Or(in.Size, 512)
 	if size < 32 || size > 1024 {
-		return nil, nil, fmt.Errorf("a preview is 32 to 1024 pixels, not %d", size)
+		return nil, reading{}, fmt.Errorf("a preview is 32 to 1024 pixels, not %d", size)
 	}
 
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
 	b, kind, err := c.Preview(ctx, sp, p, size)
 	if err != nil {
-		return nil, nil, err
+		return nil, reading{}, err
 	}
 
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, nil, nil
+	out := reading{Space: sp, Path: p, Pictured: true}
+
+	// the view's name, type and link; the preview says none of them, and it is rendered without them
+	if it, err := c.Item(ctx, sp, p); err != nil {
+		t.log.WarnContext(ctx, "looking up the file previewed", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Path, out.MIMEType, out.Link = it.Path, it.MIMEType, it.Link
+	}
+
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, out, nil
 }
 
 // at is the client, the space and the clean path a tool's input names.
@@ -499,30 +576,44 @@ func (t *tools) at(ctx context.Context, req *mcp.CallToolRequest, space, p strin
 }
 
 // read is a file of the space as text.
-func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (string, error) {
+func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (reading, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
 	sp, err := c.Space(ctx, space)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
+	return t.readIn(ctx, c, sp, p)
+}
+
+// readIn is read in a space already found.
+func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, error) {
 	b, err := c.Read(ctx, sp, p)
 	if err != nil {
-		return "", err
+		return reading{}, err
 	}
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return "", fmt.Errorf("%s is not a text file or PDF", p)
+		return reading{}, fmt.Errorf("%s is not a text file or PDF", p)
 	} else if err != nil {
-		return "", fmt.Errorf("%s cannot be read as text: %w", p, err)
+		return reading{}, fmt.Errorf("%s cannot be read as text: %w", p, err)
 	}
 
-	return body, nil
+	out := reading{Space: sp, Path: p, Text: body}
+
+	// the view's type and link; the content alone says neither, and the text is read without them
+	if it, err := c.Item(ctx, sp, p); err != nil {
+		t.log.WarnContext(ctx, "looking up the file read", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Path, out.MIMEType, out.Link = it.Path, it.MIMEType, it.Link
+	}
+
+	return out, nil
 }
 
 // clip cuts s past maxText characters, saying so.
@@ -532,4 +623,15 @@ func clip(s string) string {
 	}
 
 	return s
+}
+
+// listFolderDescription points to search for a whole tree: every list_folder opens a view of its own.
+func (t *tools) listFolderDescription() string {
+	d := "List the files and folders in a folder of a space, one level deep, with their sizes."
+	if t.searches {
+		d += " For every file of a space or of a folder and below, call search once with the space, the " +
+			"folder and type file instead of a list_folder per folder."
+	}
+
+	return d + inView
 }

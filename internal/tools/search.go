@@ -32,6 +32,7 @@ var language = &mcp.Resource{
 
 func (t *tools) searchTools(s *mcp.Server) {
 	s.AddResource(language, readGuide)
+	t.addBrowser(s)
 
 	tool := &mcp.Tool{
 		Name:  "search",
@@ -41,11 +42,12 @@ func (t *tools) searchTools(s *mcp.Server) {
 			"kql takes a query of OpenCloud's query language, like " + `tag:("invoice") AND NOT mediatype:pdf` + "; " +
 			language.URI + " shows it by example. Gives each file's space and path, to read with read_file",
 		Annotations: readOnly("Search"),
+		Meta:        withView(browserView),
 	}
 
 	// without LibreGraph's search, which no release has yet, search goes by WebDAV, with the filters only
 	if !t.graphSearch {
-		tool.Description += "."
+		tool.Description += "." + inView
 		add(t, s, tool, t.searchDAV)
 
 		return
@@ -53,7 +55,7 @@ func (t *tools) searchTools(s *mcp.Server) {
 
 	tool.Description += ", with the audio, photo, image and location facets OpenCloud extracted. sortBy orders the " +
 		"hits by a field; aggregations count or measure over everything the query matches, like the songs per " +
-		"artist with the sum of their duration, or the photos per month by ranges of photo.takenDateTime."
+		"artist with the sum of their duration, or the photos per month by ranges of photo.takenDateTime." + inView
 	add(t, s, tool, t.search)
 }
 
@@ -61,7 +63,7 @@ type (
 	// filters are the inputs both searches take, the terms of the query.
 	filters struct {
 		Space          string   `json:"space,omitempty" jsonschema:"the space, by its name or id as list_spaces gives it; every space when left out"`
-		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, like restore snapshot"`
+		Query          string   `json:"query,omitempty" jsonschema:"words to look for in names and text, each of them, like restore snapshot"`
 		KQL            string   `json:"kql,omitempty" jsonschema:"a query of OpenCloud's query language, like tag:(\"invoice\") AND size>1000000"`
 		Folder         string   `json:"folder,omitempty" jsonschema:"only in this folder of the space and below, like guides; needs the space"`
 		Tags           []string `json:"tags,omitempty" jsonschema:"only what carries all of these tags"`
@@ -140,6 +142,7 @@ type (
 	found struct {
 		Query        string          `json:"query"`
 		Total        int64           `json:"total"`
+		Filter       any             `json:"filter,omitempty" jsonschema:"what search was asked, for the view to search again with a filter changed"`
 		Hits         []opencloud.Hit `json:"hits"`
 		Aggregations any             `json:"aggregations,omitempty" jsonschema:"the buckets and metrics of the aggregations asked for"`
 	}
@@ -165,7 +168,14 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) 
 		otherwise = 0
 	}
 
-	return t.find(ctx, req, in.Space, f, page, otherwise)
+	res, out, err := t.find(ctx, req, in.Space, f, page, otherwise)
+	if err != nil {
+		return nil, found{}, err
+	}
+
+	out.Filter = &in
+
+	return res, out, nil
 }
 
 func (t *tools) searchDAV(ctx context.Context, req *mcp.CallToolRequest, in davQuery) (*mcp.CallToolResult, found, error) {
@@ -174,7 +184,14 @@ func (t *tools) searchDAV(ctx context.Context, req *mcp.CallToolRequest, in davQ
 		return nil, found{}, err
 	}
 
-	return t.find(ctx, req, in.Space, f, opencloud.Query{Size: in.Limit}, 20)
+	res, out, err := t.find(ctx, req, in.Space, f, opencloud.Query{Size: in.Limit}, 20)
+	if err != nil {
+		return nil, found{}, err
+	}
+
+	out.Filter = &in
+
+	return res, out, nil
 }
 
 // filter is the inputs as the terms of a query.

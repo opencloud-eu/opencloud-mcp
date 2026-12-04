@@ -62,12 +62,20 @@ type Space struct {
 	Disabled bool `json:"disabled,omitempty"`
 }
 
+// HasTrash reports whether the space has a trash of its own; the Shares space and a share received
+// have none, what is deleted in a share is in the trash of the space it is shared from.
+func (s Space) HasTrash() bool { return s.Type != "virtual" && s.Type != "mountpoint" }
+
 // Entry is a file or folder of a space.
 type Entry struct {
 	Path     string    `json:"path"`
 	Folder   bool      `json:"folder,omitempty"`
 	Size     int64     `json:"size,omitempty"`
+	MIMEType string    `json:"mimeType,omitempty"`
 	Modified time.Time `json:"modified,omitzero"`
+	Tags     []string  `json:"tags,omitempty"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 	// ETag moves with the file's content, and for a folder with anything inside it.
 	ETag string `json:"-"`
 }
@@ -130,6 +138,22 @@ func (c *Client) Who() string { return c.who }
 
 // Spaces are the spaces the user sees, by LibreGraph's GET /me/drives.
 func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
+	infos, err := c.SpaceInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	spaces := make([]Space, 0, len(infos))
+	for _, i := range infos {
+		spaces = append(spaces, i.Space)
+	}
+
+	return spaces, nil
+}
+
+// SpaceInfos are the spaces the user sees with their quota, readme, image and link, by LibreGraph's
+// GET /me/drives, which gives them all.
+func (c *Client) SpaceInfos(ctx context.Context) ([]SpaceInfo, error) {
 	drives, resp, err := c.graph.MeDrivesApi.ListMyDrives(ctx).Execute()
 	if resp != nil {
 		// the client has read the body already; closing it is only good form
@@ -145,17 +169,12 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 		return nil, fmt.Errorf("listing the spaces: %w", err)
 	}
 
-	spaces := make([]Space, 0, len(drives.GetValue()))
+	infos := make([]SpaceInfo, 0, len(drives.GetValue()))
 	for _, d := range drives.GetValue() {
-		root := d.GetRoot()
-		deleted := root.GetDeleted()
-		spaces = append(spaces, Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-		})
+		infos = append(infos, info(d, Space{}))
 	}
 
-	return spaces, nil
+	return infos, nil
 }
 
 // Space is the space ref names: its id, else its name in any case, among Spaces.
@@ -295,6 +314,9 @@ func (c *Client) explain(err error, sp Space, p string) error {
 		return fail(ErrNotFound, "%q is not in the space %s", p, sp.Name)
 	case status.Status == http.StatusUnauthorized:
 		return c.refused()
+	case status.Status == http.StatusTooEarly:
+		// OpenCloud answers 425 with no body while the file's postprocessing runs after its upload
+		return fail(ErrProcessing, "OpenCloud is still processing %q in the space %s after its upload; try again in a moment", p, sp.Name)
 	case errors.Is(err, ErrForeignOrigin):
 		return err
 	}
