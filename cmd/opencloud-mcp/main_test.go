@@ -206,6 +206,20 @@ type server struct {
 func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
 	t.Helper()
 
+	return startServer(t, cfg, setup, true)
+}
+
+// startWithoutResource is start for a server with OpenID Connect but without a resource.
+func startWithoutResource(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
+	t.Helper()
+
+	return startServer(t, cfg, setup, false)
+}
+
+// startServer is start; with resource, a server with OpenID Connect names its own address as resource.
+func startServer(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string), resource bool) *server {
+	t.Helper()
+
 	fake := opencloudtest.New("alice", token)
 	fake.Account("bob", bobToken)
 
@@ -261,11 +275,7 @@ func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloud
 	}
 
 	url := "http://" + ln.Addr().String()
-
-	switch {
-	case cfg.oidc.Resource == withoutResource:
-		cfg.oidc.Resource = ""
-	case cfg.oidc.Issuer != "":
+	if cfg.oidc.Issuer != "" && resource {
 		cfg.oidc.Resource = url + "/mcp"
 	}
 
@@ -593,10 +603,6 @@ func TestAnAccessTokenIsExchangedNeverPassedOn(t *testing.T) {
 	s.neverLogged(t, access, foreign, secret)
 }
 
-// withoutResource in a config's resource starts the server without one; otherwise start sets it
-// to the server's own address.
-const withoutResource = "without"
-
 func TestATokenForTheServersClientIsTakenToo(t *testing.T) {
 	iss := issuer(t)
 	s := start(t, oidcConfig(iss), trust(iss))
@@ -616,9 +622,7 @@ func TestATokenForTheServersClientIsTakenToo(t *testing.T) {
 
 func TestWithoutAResourceThereIsNoMetadata(t *testing.T) {
 	iss := issuer(t)
-	cfg := oidcConfig(iss)
-	cfg.oidc.Resource = withoutResource
-	s := start(t, cfg, trust(iss))
+	s := startWithoutResource(t, oidcConfig(iss), trust(iss))
 
 	resp := s.post(t, "", "server/discover")
 	if resp.StatusCode != http.StatusUnauthorized {
