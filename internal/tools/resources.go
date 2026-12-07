@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -211,6 +212,7 @@ func (t *tools) listResources(ctx context.Context, req *mcp.ListResourcesRequest
 		return nil, err
 	}
 
+	spaces = slices.DeleteFunc(spaces, func(sp opencloud.Space) bool { return sp.Vault })
 	from := 0
 
 	if req.Params != nil && req.Params.Cursor != "" {
@@ -337,7 +339,7 @@ func spaceByID(ctx context.Context, c *opencloud.Client, id string) (opencloud.S
 
 	for _, sp := range spaces {
 		if sp.ID == id {
-			return sp, nil
+			return sp, sp.Readable()
 		}
 	}
 
