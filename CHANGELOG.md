@@ -10,6 +10,10 @@
 
 - feat!: seed the demo, search by webdav unless --graph-search [[#33](https://github.com/opencloud-eu/opencloud-mcp/pull/33)]
 
+### ✅ Tests
+
+- test: cover the sign-in with unit tests of its own [[#22](https://github.com/opencloud-eu/opencloud-mcp/pull/22)]
+
 ### 🐛 Bug Fixes
 
 - fix: give the aggregations of search's output a schema object [[#37](https://github.com/opencloud-eu/opencloud-mcp/pull/37)]
