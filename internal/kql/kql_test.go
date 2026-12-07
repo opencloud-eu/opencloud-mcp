@@ -96,7 +96,7 @@ func TestAFilterOfNothingOrAnOddTypeIsRefused(t *testing.T) {
 		}
 	}
 
-	if q, _ := (Filter{Words: `say "hi"`, Tags: []string{`a"b`}}).KQL(); q != `(name:"*say  hi*" OR content:"say  hi") AND tag:("a b")` {
+	if q, _ := (Filter{Words: `say "hi"`, Tags: []string{`a"b`}}).KQL(); q != `(name:"*say*" OR content:"say") AND (name:"*hi*" OR content:"hi") AND tag:("a b")` {
 		t.Errorf("quotes %q", q)
 	}
 }

@@ -11,11 +11,14 @@ import (
 )
 
 func (t *tools) appTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_apps",
 		Title:       "List the apps",
-		Description: "List the apps OpenCloud opens files with, by file type, each with its name for open_in_app.",
+		Description: "List the apps OpenCloud opens files with, by file type, each with its name for open_in_app." + inView,
 		Annotations: readOnly("List the apps"),
+		Meta:        withView(browserView),
 	}, t.listApps)
 
 	add(t, s, &mcp.Tool{
@@ -50,6 +53,11 @@ type apps struct {
 	Apps []opencloud.App `json:"apps"`
 }
 
+// opened is the link open_in_app gives, which the browser's menu follows
+type opened struct {
+	Link string `json:"link"`
+}
+
 func (t *tools) listApps(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, apps, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
@@ -80,18 +88,18 @@ func (t *tools) listApps(ctx context.Context, req *mcp.CallToolRequest, _ struct
 	return text(b.String()), apps{Apps: all}, nil
 }
 
-func (t *tools) openInApp(ctx context.Context, req *mcp.CallToolRequest, in launch) (*mcp.CallToolResult, any, error) {
+func (t *tools) openInApp(ctx context.Context, req *mcp.CallToolRequest, in launch) (*mcp.CallToolResult, opened, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, nil, err
+		return nil, opened{}, err
 	}
 
 	link, err := c.OpenInApp(ctx, sp, p, in.App)
 	if err != nil {
-		return nil, nil, err
+		return nil, opened{}, err
 	}
 
-	return text(fmt.Sprintf("%s opens at %s", where(sp, p), link)), nil, nil
+	return text(fmt.Sprintf("%s opens at %s", where(sp, p), link)), opened{Link: link}, nil
 }
 
 func (t *tools) createDocument(ctx context.Context, req *mcp.CallToolRequest, in draft) (*mcp.CallToolResult, any, error) {

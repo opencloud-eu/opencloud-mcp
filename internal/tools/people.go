@@ -11,25 +11,30 @@ import (
 )
 
 func (t *tools) peopleTools(s *mcp.Server) {
+	t.addShares(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "get_me",
 		Title:       "Get the user",
-		Description: "Get the signed-in user: name, mail, language and groups.",
+		Description: "Get the signed-in user: name, mail, language and groups." + inView,
 		Annotations: readOnly("Get the user"),
+		Meta:        withView(sharesView),
 	}, t.getMe)
 
 	add(t, s, &mcp.Tool{
 		Name:        "find_users",
 		Title:       "Find users",
-		Description: "Find users by a part of their name or mail, to share with.",
+		Description: "Find users by a part of their name or mail, to share with." + inView,
 		Annotations: readOnly("Find users"),
+		Meta:        withView(sharesView),
 	}, t.findUsers)
 
 	add(t, s, &mcp.Tool{
 		Name:        "find_groups",
 		Title:       "Find groups",
-		Description: "Find groups by a part of their name, to share with.",
+		Description: "Find groups by a part of their name, to share with." + inView,
 		Annotations: readOnly("Find groups"),
+		Meta:        withView(sharesView),
 	}, t.findGroups)
 }
 
@@ -39,7 +44,9 @@ type (
 	}
 )
 
+// people are who a lookup found, with what it looked for, which the view names.
 type people struct {
+	Query  string             `json:"query"`
 	People []opencloud.Person `json:"people"`
 }
 
@@ -100,7 +107,7 @@ func (t *tools) lookUp(ctx context.Context, req *mcp.CallToolRequest, in lookup,
 		fmt.Fprintf(&b, "Nobody matches %q.", in.Query)
 	}
 
-	return text(b.String()), people{People: found}, nil
+	return text(b.String()), people{Query: in.Query, People: found}, nil
 }
 
 // person is a user or group in a line a model reads.

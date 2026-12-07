@@ -134,7 +134,14 @@ func TestLiveAFileIsWrittenReadAndSearchedInThePersonalSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if b, err := c.Read(t.Context(), personal, p); err != nil || string(b) != text {
+	// OpenCloud gives a file out only once its postprocessing after the upload ends
+	b, err := c.Read(t.Context(), personal, p)
+	for deadline := time.Now().Add(30 * time.Second); errors.Is(err, ErrProcessing) && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		b, err = c.Read(t.Context(), personal, p)
+	}
+
+	if err != nil || string(b) != text {
 		t.Errorf("read %q %v", b, err)
 	}
 
@@ -196,6 +203,27 @@ func TestLiveAProjectSpaceIsListed(t *testing.T) {
 	guides, err := c.List(t.Context(), sp, "guides")
 	if err != nil || !slices.ContainsFunc(guides, func(e Entry) bool { return e.Path == "guides/onboarding.md" && e.Size > 0 }) {
 		t.Errorf("guides %+v %v", guides, err)
+	}
+}
+
+// GET /me/drives gives each space with its quota and link, which list_spaces shows in its tiles.
+func TestLiveTheSpacesComeWithTheirQuotaAndLink(t *testing.T) {
+	c, _, _ := live(t)
+
+	infos, err := c.SpaceInfos(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	i := slices.IndexFunc(infos, func(s SpaceInfo) bool { return s.Type == "personal" })
+	if i < 0 || infos[i].Quota == nil || infos[i].Link == "" {
+		t.Fatalf("no personal space with quota and link among %+v", infos)
+	}
+
+	// the seed's Handbook has a readme and an image
+	if j := slices.IndexFunc(infos, func(s SpaceInfo) bool { return s.Name == "Handbook" }); j >= 0 &&
+		(infos[j].Readme != ".space/readme.md" || infos[j].Image != ".space/image.png") {
+		t.Errorf("Handbook %+v", infos[j])
 	}
 }
 
@@ -305,6 +333,10 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 
+	if hits, err := search(fmt.Sprintf(`path:"./%s/budget.txt"`, dir)); err != nil || len(hits) != 1 || hits[0].ID != budgetItem.GetId() || hits[0].Link != budgetItem.GetWebUrl() {
+		t.Errorf("budget.txt's id %q and link %q, the search's %+v %v", budgetItem.GetId(), budgetItem.GetWebUrl(), hits, err)
+	}
+
 	for range 2 {
 		if err := c.Favorite(t.Context(), personal, dir+"/plan.md", true); err != nil {
 			t.Fatal(err)
@@ -361,6 +393,8 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		{kql.Filter{Type: "text/markdown"}, []string{"plan.md"}},
 		{kql.Filter{Type: "document"}, []string{"archive/old.txt", "budget.txt", "plan.md"}},
 		{kql.Filter{Words: "PLAN"}, []string{"plan.md"}},
+		// each word on its own, in any order: as one phrase it finds nothing
+		{kql.Filter{Words: "txt budget"}, []string{"budget.txt"}},
 		{kql.Filter{Tags: []string{tag}}, []string{"budget.txt"}},
 		// a folder's size is that of all in it
 		{kql.Filter{Larger: 100}, []string{"", "budget.txt"}},
@@ -797,6 +831,11 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Fatalf("the share %+v %v", shared, err)
 	}
 
+	if _, err := c.Share(t.Context(), personal, name, []Person{them.Person}, "can view", time.Time{}); !errors.Is(err, ErrExists) ||
+		!strings.Contains(err.Error(), "shared with "+them.Name+" already") {
+		t.Errorf("a second share with the same person: %v", err)
+	}
+
 	if _, err := c.CreateLink(t.Context(), personal, name, "view", "", "", time.Time{}); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Errorf("a link without the password OpenCloud enforces: %v", err)
 	}
@@ -826,8 +865,17 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Errorf("the permissions %+v %v", perms, err)
 	}
 
+	// OpenCloud has one role to view files and folders both
+	roles, err := c.Roles(t.Context())
+	if err != nil || !slices.ContainsFunc(roles, func(r Role) bool {
+		return r.Name == "Can view" && slices.Contains(r.On, "file") && slices.Contains(r.On, "folder")
+	}) {
+		t.Errorf("the roles %+v %v", roles, err)
+	}
+
 	byMe, err := c.SharedByMe(t.Context())
-	if i := slices.IndexFunc(byMe, func(o Outgoing) bool { return o.Path == name }); err != nil || i < 0 || byMe[i].SpaceName != personal.Name || len(byMe[i].Grants) != 2 {
+	if i := slices.IndexFunc(byMe, func(o Outgoing) bool { return o.Path == name }); err != nil || i < 0 || byMe[i].SpaceName != personal.Name || len(byMe[i].Grants) != 2 ||
+		!strings.Contains(byMe[i].Link, "/f/") {
 		t.Errorf("shared by me %+v %v", byMe, err)
 	}
 
@@ -848,6 +896,36 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		if r, err := other.Accept(t.Context(), withThem[i].ID); err != nil || !r.Accepted {
 			t.Fatalf("accepting %+v %v", r, err)
 		}
+	}
+
+	// the share received is a space of its own, without a trash
+	theirs, err := other.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, sp := range theirs {
+		if sp.Type != "virtual" && (sp.Type != "mountpoint" || sp.Name != name) {
+			continue
+		}
+
+		if _, err := other.Trash(t.Context(), sp); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "has no trash of its own") {
+			t.Errorf("the trash of %s %s: %v", sp.Type, sp.Name, err)
+		}
+	}
+
+	if !slices.ContainsFunc(theirs, func(s Space) bool { return s.Type == "mountpoint" && s.Name == name && !s.HasTrash() }) {
+		t.Errorf("no share received named %s in %+v", name, theirs)
+	}
+
+	// an accepted share is read in the Shares space under its name, as list_shared_with_me says
+	shares, err := other.Space(t.Context(), "Shares")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text, err := other.Read(t.Context(), shares, name); err != nil || string(text) != "# Shared" {
+		t.Errorf("reading the share in %+v: %q %v", shares, text, err)
 	}
 
 	if _, err := other.Hide(t.Context(), name, true); err != nil {
@@ -976,6 +1054,10 @@ func TestLiveAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 		t.Fatalf("the disabled space %+v %v", sp, err)
 	}
 
+	if got, err := c.SpaceInfo(t.Context(), sp); err != nil || !got.Disabled || got.Name != sp.Name {
+		t.Errorf("the disabled space's details %+v %v", got, err)
+	}
+
 	if err := c.RestoreSpace(t.Context(), sp); err != nil {
 		t.Fatal(err)
 	}
@@ -1037,11 +1119,25 @@ func TestLiveAFileIsTaggedAndUntagged(t *testing.T) {
 		t.Errorf("the item's tags %v %v", it.Tags, err)
 	}
 
+	// a folder's children come with their type, tags and link, which the folder view shows
+	entries, err := c.List(t.Context(), personal, "")
+	if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Path == name }); err != nil || i < 0 ||
+		entries[i].MIMEType != "text/markdown" || len(entries[i].Tags) != 3 || !strings.Contains(entries[i].Link, "/f/") {
+		t.Errorf("the file among the children %+v %v", entries, err)
+	}
+
 	if tags, err := c.Untag(t.Context(), personal, name, []string{"invoice", "never"}); err != nil || !slices.Equal(tags, []string{"2026", "paid"}) {
 		t.Errorf("untagged %v %v", tags, err)
 	}
 
-	if all, err := c.Tags(t.Context()); err != nil || !slices.Contains(all, "paid") {
+	// OpenCloud gathers the tags in use from its search index, which takes a tag in the background
+	all, err := c.Tags(t.Context())
+	for deadline := time.Now().Add(30 * time.Second); err == nil && !slices.Contains(all, "paid") && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		all, err = c.Tags(t.Context())
+	}
+
+	if err != nil || !slices.Contains(all, "paid") {
 		t.Errorf("the tags in use %v %v", all, err)
 	}
 
@@ -1169,6 +1265,20 @@ func TestLiveADocumentIsMadeAndOpened(t *testing.T) {
 	link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", apps[i].Name)
 	if err != nil || !strings.HasPrefix(link, c.base) || !strings.Contains(link, "app="+apps[i].Name) {
 		t.Errorf("the link %q %v", link, err)
+	}
+
+	if link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", strings.ToLower(apps[i].Name)); err != nil || !strings.Contains(link, "app="+apps[i].Name) {
+		t.Errorf("the app's name in lower case: %q %v", link, err)
+	}
+
+	if apps[i].Name == "CollaboraOnline" {
+		if link, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", "Collabora"); err != nil || !strings.Contains(link, "app=CollaboraOnline") {
+			t.Errorf("the start of the app's name: %q %v", link, err)
+		}
+	}
+
+	if _, err := c.OpenInApp(t.Context(), personal, dir+"/q4.odt", "no such app"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), apps[i].Name) {
+		t.Errorf("an app OpenCloud does not know: %v", err)
 	}
 
 	if _, err := c.OpenInApp(t.Context(), personal, dir, ""); !errors.Is(err, ErrNotAFile) {

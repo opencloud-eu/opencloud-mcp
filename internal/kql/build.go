@@ -11,7 +11,8 @@ import (
 // Filter is what a search looks for. Each part becomes a term of a form the parity report holds,
 // the terms joined by AND.
 type Filter struct {
-	// Words are looked for in names and, where the instance extracts it, in the text.
+	// Words are looked for in names and, where the instance extracts it, in the text; each word
+	// must be found.
 	Words string
 	// Query is a query of its own, taken as it is.
 	Query string
@@ -35,7 +36,8 @@ var mediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]*(/[a-z0-9.+*-]+)?$`)
 func (f Filter) KQL() (string, error) {
 	var terms []string
 
-	if w := unquote(f.Words); w != "" {
+	// each word on its own: as one phrase "2026 budget" misses budget-2026.csv
+	for w := range strings.FieldsSeq(unquote(f.Words)) {
 		terms = append(terms, fmt.Sprintf(`(name:"*%s*" OR content:"%s")`, w, w))
 	}
 

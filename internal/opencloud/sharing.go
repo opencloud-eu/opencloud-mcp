@@ -3,6 +3,7 @@ package opencloud
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,8 +20,8 @@ type Role struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// On names what it is for: file, folder or space.
-	On string `json:"on,omitempty"`
+	// On names what it is for: file, folder or space, one role often for several.
+	On []string `json:"on,omitempty"`
 }
 
 // Grant is a share with a user or group, or a link.
@@ -73,14 +74,13 @@ func (c *Client) Roles(ctx context.Context) ([]Role, error) {
 	for _, d := range defs {
 		r := Role{ID: d.GetId(), Name: d.GetDisplayName(), Description: d.GetDescription()}
 
-		for _, p := range d.RolePermissions {
-			switch cond := p.GetCondition(); {
-			case strings.Contains(cond, "@Resource.Root"):
-				r.On = "space"
-			case strings.Contains(cond, "@Resource.Folder"):
-				r.On = "folder"
-			case strings.Contains(cond, "@Resource.File"):
-				r.On = "file"
+		// OpenCloud gives a role a permission per kind of item, "Can view" one for files and one for
+		// folders, and federated ones beside them
+		for _, kind := range []struct{ cond, on string }{{"@Resource.File", "file"}, {"@Resource.Folder", "folder"}, {"@Resource.Root", "space"}} {
+			if slices.ContainsFunc(d.RolePermissions, func(p libregraph.UnifiedRolePermission) bool {
+				return strings.Contains(p.GetCondition(), kind.cond)
+			}) {
+				r.On = append(r.On, kind.on)
 			}
 		}
 
@@ -153,6 +153,10 @@ func (c *Client) Share(ctx context.Context, sp Space, p string, to []Person, rol
 	}
 
 	if _, err := c.graphDo(ctx, http.MethodPost, at+"/invite", invite, &page); err != nil {
+		if errors.Is(err, ErrExists) {
+			return nil, shared(sp, p, to, err)
+		}
+
 		return nil, graphFail("sharing "+where(sp, p), err)
 	}
 
@@ -162,6 +166,17 @@ func (c *Client) Share(ctx context.Context, sp Space, p string, to []Person, rol
 	}
 
 	return out, nil
+}
+
+// shared is OpenCloud's 409 for a recipient the item is shared with already, a message of internal
+// ids naming the grantee's id, as a sentence naming the recipient
+func shared(sp Space, p string, to []Person, err error) error {
+	who := "one of them"
+	if i := slices.IndexFunc(to, func(x Person) bool { return strings.Contains(err.Error(), x.ID) }); i >= 0 {
+		who = to[i].Name
+	}
+
+	return fail(ErrExists, "%s is shared with %s already; update_permission changes that share", where(sp, p), who)
 }
 
 // CreateLink makes a link of the kind to the file or folder p of the space, to the space itself

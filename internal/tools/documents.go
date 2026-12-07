@@ -5,23 +5,28 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud"
 )
 
 func (t *tools) documentTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:  "list_documents",
 		Title: "List the documents of a space",
 		Description: "List the readable documents of a space (markdown, text, CSV, PDF) as resource links, each with its title, " +
-			"size and last modification, and the etag of the space, which moves with any change in it.",
+			"size and last modification, and the etag of the space, which moves with any change in it." + inView,
 		Annotations: readOnly("List the documents of a space"),
+		Meta:        withView(browserView),
 	}, t.listDocuments)
 }
 
 type (
 	shelf struct {
-		Space     string   `json:"space"`
-		ETag      string   `json:"etag,omitempty"`
-		Documents []listed `json:"documents"`
+		Space     opencloud.Space `json:"space"`
+		ETag      string          `json:"etag,omitempty"`
+		Documents []listed        `json:"documents"`
 	}
 
 	listed struct {
@@ -50,7 +55,7 @@ func (t *tools) listDocuments(ctx context.Context, req *mcp.CallToolRequest, in 
 		return nil, shelf{}, err
 	}
 
-	out := shelf{Space: sp.ID, ETag: sp.ETag, Documents: []listed{}}
+	out := shelf{Space: sp, ETag: sp.ETag, Documents: []listed{}}
 	res := &mcp.CallToolResult{}
 
 	for _, d := range docs {

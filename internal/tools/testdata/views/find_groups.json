@@ -1,0 +1,13 @@
+{
+  "structuredContent": {
+    "people": [
+      {
+        "id": "group-Support",
+        "kind": "group",
+        "name": "Support"
+      }
+    ],
+    "query": "supp"
+  },
+  "view": "shares"
+}

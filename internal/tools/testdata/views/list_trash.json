@@ -1,0 +1,21 @@
+{
+  "structuredContent": {
+    "deleted": [
+      {
+        "deleted": "2026-01-15T09:30:00Z",
+        "key": "00000012-0000-0000-0000-000000000000",
+        "path": "releases/notes.json",
+        "size": 18,
+        "space": "storage$docs",
+        "spaceName": "Docs"
+      }
+    ],
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}

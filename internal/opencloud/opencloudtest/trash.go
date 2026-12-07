@@ -95,6 +95,13 @@ func (c *Cloud) trashBin(w http.ResponseWriter, r *http.Request, spaces []*space
 
 	s := spaces[i]
 
+	// OpenCloud answers the trash of the Shares space or of a share received with an empty 500
+	if s.kind == "virtual" || s.kind == "mountpoint" {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

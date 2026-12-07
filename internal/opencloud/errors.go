@@ -19,7 +19,8 @@ var (
 	ErrNotAFile = errors.New("not a file")
 	// ErrDenied is something the user may not do there, like writing as a viewer.
 	ErrDenied = errors.New("not permitted")
-	// ErrExists is a path that is taken where nothing is to be overwritten.
+	// ErrExists is a path that is taken where nothing is to be overwritten, or a share there is
+	// already.
 	ErrExists = errors.New("already there")
 	// ErrNoPreview is a file OpenCloud renders no preview of.
 	ErrNoPreview = errors.New("no preview")
@@ -27,6 +28,9 @@ var (
 	ErrOutsideSpace = errors.New("path outside the space")
 	// ErrTooLarge is a file past what a read takes.
 	ErrTooLarge = errors.New("file too large")
+	// ErrProcessing is a file OpenCloud still processes after its upload, like scanning it or
+	// extracting its text, and gives out only afterwards.
+	ErrProcessing = errors.New("still processing")
 	// ErrBadQuery is a search query OpenCloud's search refuses.
 	ErrBadQuery = errors.New("query refused")
 	// ErrBadSearch is a search OpenCloud refuses for anything but its query, like an aggregation's field.
