@@ -24,6 +24,12 @@ no such space, the file is not in the space, the path leads outside the space (`
 never folded back in), the path is taken and nothing is to be overwritten, or the user may not do
 it there, like a viewer writing.
 
+A folder others share with the user is a space of its own, of the type `mountpoint`, named like the
+folder: the tools take the paths below it, as in any other space. OpenCloud finds no path below a
+mountpoint's id, so the server looks it up below the shared folder in its owner's space, and
+answers with the mountpoint and the path below it. Versions and activities there need a role
+that may see who it is shared with, which "Can edit" is not.
+
 ## Spaces
 
 | Tool                  | Kind    | API   | What it does                                                                       |
@@ -73,6 +79,9 @@ it there, like a viewer writing.
 | `restore_from_trash` | adds    | WebDAV | brings a deleted item back                     |
 | `delete_from_trash`  | changes | WebDAV | deletes one item from the trash for good       |
 | `empty_trash`        | changes | WebDAV | deletes everything in the trash for good       |
+
+A folder shared with the user has no trash of its own: what is deleted there goes to its owner's
+trash, and the trash of all spaces leaves it out.
 
 ## Versions
 

@@ -124,16 +124,46 @@ func described(it libregraph.DriveItem, spaces []Space) Item {
 		out.Space, _, _ = strings.Cut(out.ID, "!")
 	}
 
-	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == out.Space }); i >= 0 {
-		out.SpaceName = spaces[i].Name
-	}
-
 	// the top of a space is named "."
 	if ref.Path != nil && it.Root == nil {
 		out.Path = strings.TrimPrefix(path.Join(ref.GetPath(), it.GetName()), "/")
 	}
 
+	if sp, p, ok := placed(spaces, out.Space, out.Path, out.ID); ok {
+		out.Space, out.SpaceName, out.Path = sp.ID, sp.Name, p
+	}
+
 	return out
+}
+
+// placed is the space among spaces, and the path in it, of the file or folder id at p in the
+// space drive: that space when the user sees it, else the mountpoint that shows it, with the
+// path below the shared folder; ok is false when the user sees neither.
+func placed(spaces []Space, drive, p, id string) (Space, string, bool) {
+	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == drive }); i >= 0 {
+		return spaces[i], p, true
+	}
+
+	for _, sp := range spaces {
+		f := sp.shared
+		if f == nil {
+			continue
+		}
+
+		if id == f.id || id == sp.ID {
+			return sp, "", true
+		}
+
+		if f.drive != drive {
+			continue
+		}
+
+		if rest, ok := strings.CutPrefix(p, f.path+"/"); ok {
+			return sp, rest, true
+		}
+	}
+
+	return Space{}, "", false
 }
 
 // MakeFolder creates the folder p in the space with the folders above it, by WebDAV MKCOL; a

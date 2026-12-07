@@ -174,15 +174,7 @@ func (c *Client) DeleteSpace(ctx context.Context, sp Space) error {
 
 // info is the drive as a SpaceInfo; sp fills in what the drive leaves out.
 func info(d libregraph.Drive, sp Space) SpaceInfo {
-	root := d.GetRoot()
-	deleted := root.GetDeleted()
-	out := SpaceInfo{
-		Space: Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-		},
-		Link: d.GetWebUrl(),
-	}
+	out := SpaceInfo{Space: space(d), Link: d.GetWebUrl()}
 
 	if out.ID == "" {
 		out.Space = sp

@@ -80,6 +80,11 @@ type space struct {
 	quota         int64
 	disabled      bool
 	readme, image string
+
+	// a mountpoint, a folder others share with the user: base is the space the folder is in, dir
+	// its path there, share the id a search's hit in it is under
+	base       *space
+	dir, share string
 }
 
 // New is a cloud of no spaces with the account user and its app token.
@@ -186,18 +191,10 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c.mu.Lock()
+	mine, bases := c.spacesOf(user)
+	reach := append(slices.Clone(mine), bases...)
 
-	var mine []*space
-
-	for _, s := range c.spaces {
-		if s.owner == user || c.member(s, user) {
-			mine = append(mine, s)
-		}
-	}
-	c.mu.Unlock()
-
-	if c.people(w, r, user) || c.sharing(w, r, user) || c.tagging(w, r, mine) || c.noticed(w, r, user) || c.apps(w, r, mine) || c.permissions(w, r, user, mine) || c.drive(w, r, user, mine) {
+	if c.people(w, r, user) || c.sharing(w, r, user) || c.tagging(w, r, reach) || c.noticed(w, r, user, bases) || c.apps(w, r, reach) || c.permissions(w, r, user, reach) || c.drive(w, r, user, mine) {
 		return
 	}
 
@@ -208,19 +205,19 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/graph/v1.0/drives/"); ok && r.Method == http.MethodGet {
-		c.lookup(w, r, mine, rest)
+		c.lookup(w, r, mine, reach, rest)
 
 		return
 	}
 
 	if id, ok := strings.CutPrefix(r.URL.Path, "/graph/v1.0/me/drive/items/"); ok && r.Method == http.MethodPost {
-		c.follow(w, r, mine, strings.TrimSuffix(id, "/follow"), true)
+		c.follow(w, r, reach, strings.TrimSuffix(id, "/follow"), true)
 
 		return
 	}
 
 	if id, ok := strings.CutPrefix(r.URL.Path, "/graph/v1.0/me/drive/following/"); ok && r.Method == http.MethodDelete {
-		c.follow(w, r, mine, id, false)
+		c.follow(w, r, reach, id, false)
 
 		return
 	}
@@ -232,6 +229,13 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/dav/meta/"); ok {
+		// a share, one to edit too, lets see no versions in OpenCloud 9.2.0
+		if _, _, ok := byID(bases, strings.SplitN(rest, "/", 2)[0]); ok {
+			w.WriteHeader(http.StatusForbidden)
+
+			return
+		}
+
 		c.meta(w, r, mine, rest)
 
 		return
@@ -250,7 +254,12 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {
 		case "REPORT":
-			c.search(w, r, []*space{s})
+			// OpenCloud 9.2.0 finds nothing below a mountpoint's id
+			if s.base != nil {
+				c.search(w, r, nil)
+			} else {
+				c.search(w, r, []*space{s})
+			}
 		case methodPropfind:
 			c.propfind(w, r, s, p)
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -267,13 +276,15 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				c.change(w, r, s, p)
 			}
 		case http.MethodDelete:
-			c.trash(r, s, p)
+			o, q := s.origin(p)
+			c.trash(r, o, q)
 			c.change(w, r, s, p)
 		case http.MethodPut:
-			c.keep(r, s, p)
+			o, q := s.origin(p)
+			c.keep(r, o, q)
 
 			c.mu.Lock()
-			c.record(s, p, "{user} added {resource} to {folder}", map[string]map[string]string{
+			c.record(o, q, "{user} added {resource} to {folder}", map[string]map[string]string{
 				keyUser: {keyDisplayName: displayName(user)}, "resource": {keyName: path.Base(p)}, "folder": {keyName: s.name},
 			})
 			c.mu.Unlock()
@@ -457,6 +468,12 @@ func (c *Cloud) signedIn(r *http.Request) (string, bool) {
 
 // moved moves the etags of p and every folder above it; the caller holds c.mu.
 func (s *space) moved(p string) {
+	if s.base != nil {
+		s.base.moved(path.Join(s.dir, p))
+
+		return
+	}
+
 	for p = path.Clean("/" + p); ; p = path.Dir(p) {
 		s.etags[p] = s.etag(p) + 1
 
@@ -467,6 +484,10 @@ func (s *space) moved(p string) {
 }
 
 func (s *space) etag(p string) int64 {
+	if s.base != nil {
+		return s.base.etag(path.Join(s.dir, p))
+	}
+
 	if n, ok := s.etags[p]; ok {
 		return n
 	}
@@ -479,7 +500,11 @@ func (c *Cloud) drives(w http.ResponseWriter, spaces []*space) {
 
 	drives := make([]map[string]any, 0, len(spaces))
 	for _, s := range spaces {
-		drives = append(drives, s.driveJSON())
+		if s.base != nil {
+			drives = append(drives, s.mountpointJSON())
+		} else {
+			drives = append(drives, s.driveJSON())
+		}
 	}
 	c.mu.Unlock()
 
@@ -523,10 +548,10 @@ func (c *Cloud) follow(w http.ResponseWriter, r *http.Request, spaces []*space, 
 
 // lookup answers LibreGraph's GET of an item, by its path or id, and of the children of a folder;
 // rest is the escaped path below /drives/. The children of a file are a 500, as in OpenCloud
-// 9.0.0.
-func (c *Cloud) lookup(w http.ResponseWriter, r *http.Request, spaces []*space, rest string) {
-	s, p, children, ok := located(spaces, rest)
-	if !ok {
+// 9.0.0. What mine does not reach of the spaces reach is not found.
+func (c *Cloud) lookup(w http.ResponseWriter, r *http.Request, mine, reach []*space, rest string) {
+	s, p, children, ok := located(reach, rest)
+	if !ok || !reaches(mine, s, p) {
 		w.WriteHeader(http.StatusNotFound)
 
 		return
@@ -590,7 +615,9 @@ func (c *Cloud) lookup(w http.ResponseWriter, r *http.Request, spaces []*space, 
 var types = map[string]string{".md": "text/markdown", ".txt": "text/plain", ".png": "image/png", ".pdf": "application/pdf"}
 
 // located is the space and path an escaped drive path of LibreGraph names, {id}/root:/<path>[:]
-// or {id}/items/{item id}, and whether it asks for the children with :/children or /children.
+// or {id}/items/{item id}[:/<path>[:]], and whether it asks for the children with :/children or
+// /children. A mountpoint's items are those of the shared folder's space, and as in OpenCloud
+// 9.2.0 only the mountpoint's own id is an item of it, no path below its root.
 func located(spaces []*space, rest string) (*space, string, bool, bool) {
 	var (
 		drive, owner, p string
@@ -610,10 +637,25 @@ func located(spaces []*space, rest string) (*space, string, bool, bool) {
 		drive, p = d, unescaped
 	} else if d, escaped, ok := strings.Cut(rest, "/items/"); ok {
 		escaped, children = strings.CutSuffix(escaped, "/children")
+		escaped = strings.TrimSuffix(strings.TrimSuffix(escaped, ":/"), ":")
+		escaped, below, _ := strings.Cut(escaped, ":/")
 
 		item, err := url.PathUnescape(escaped)
 		if err != nil {
 			return nil, "", false, false
+		}
+
+		under, err := url.PathUnescape(below)
+		if err != nil {
+			return nil, "", false, false
+		}
+
+		if i := slices.IndexFunc(spaces, func(s *space) bool { return s.base != nil && s.id == item }); i >= 0 {
+			m := spaces[i]
+
+			id, err := url.PathUnescape(d)
+
+			return m.base, path.Join(m.dir, under), children, err == nil && id == m.id
 		}
 
 		// an item id without a node is the top of its space
@@ -622,7 +664,7 @@ func located(spaces []*space, rest string) (*space, string, bool, bool) {
 		drive, p = d, "/"
 
 		if node != "" {
-			p = unhex(node)
+			p = path.Join(unhex(node), under)
 		}
 	} else {
 		return nil, "", false, false
@@ -631,7 +673,7 @@ func located(spaces []*space, rest string) (*space, string, bool, bool) {
 	id, err := url.PathUnescape(drive)
 	i := slices.IndexFunc(spaces, func(s *space) bool { return s.id == id })
 
-	if err != nil || i < 0 || p == "" || (owner != "" && owner != id) {
+	if err != nil || i < 0 || p == "" || (owner != "" && owner != id) || spaces[i].base != nil {
 		return nil, "", false, false
 	}
 
@@ -645,7 +687,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	defer c.mu.Unlock()
 
 	it := map[string]any{
-		"id": fileID(s.id, p), keyName: info.Name(), "eTag": fmt.Sprintf(`"%d"`, s.etag(p)),
+		"id": fileID(s.id, p), keyName: info.Name(), keyETag: fmt.Sprintf(`"%d"`, s.etag(p)),
 		"lastModifiedDateTime": info.ModTime().UTC().Format(time.RFC3339Nano), keySize: info.Size(),
 		keyWebURL: "https://cloud.example.com/f/" + url.PathEscape(fileID(s.id, p)),
 	}
@@ -833,7 +875,8 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 		return err
 	}
 
-	favorite := m.favorites[fileID(s.id, p)]
+	o, q := s.origin(p)
+	favorite := m.favorites[fileID(o.id, q)]
 	byName := m.name != "" && strings.Contains(strings.ToLower(info.Name()), m.name)
 	byText := m.content != "" && strings.Contains(strings.ToLower(text), m.content)
 	every := m.every || m.onlyFavorites && m.name == "" && m.content == ""
@@ -843,7 +886,7 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 	}
 
 	m.found++
-	href := (&url.URL{Path: "/dav/spaces/" + s.id + p}).EscapedPath()
+	href := (&url.URL{Path: "/dav/spaces/" + cmp.Or(s.share, s.id) + p}).EscapedPath()
 	highlights := ""
 
 	if byText {
@@ -855,7 +898,7 @@ func (m *matcher) match(ctx context.Context, s *space, p string, info fs.FileInf
 	fmt.Fprintf(&m.out, `<d:response><d:href>%s</d:href><d:propstat><d:prop><oc:name>%s</oc:name><d:getcontentlength>%d</d:getcontentlength>`+
 		`<d:resourcetype></d:resourcetype><oc:fileid>%s</oc:fileid><oc:favorite>%s</oc:favorite><oc:score>1</oc:score><oc:highlights>%s</oc:highlights>`+
 		`</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`,
-		escape(href), escape(info.Name()), info.Size(), escape(fileID(s.id, p)), flag(favorite), escape(highlights))
+		escape(href), escape(info.Name()), info.Size(), escape(fileID(o.id, q)), flag(favorite), escape(highlights))
 
 	return nil
 }
