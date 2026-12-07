@@ -12,6 +12,7 @@
 
 ### ✅ Tests
 
+- test: keep the one-user endpoint to this machine and its own site [[#23](https://github.com/opencloud-eu/opencloud-mcp/pull/23)]
 - test: cover the sign-in with unit tests of its own [[#22](https://github.com/opencloud-eu/opencloud-mcp/pull/22)]
 
 ### 🐛 Bug Fixes
