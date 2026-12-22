@@ -30,7 +30,7 @@ services:
     restart: on-failure
 
   opencloud:
-    image: opencloudeu/opencloud-rolling:9.2.0
+    image: opencloudeu/opencloud-rolling:9.3.0
     entrypoint: ["/bin/sh"]
     command: ["-c", "opencloud init || true; sh /etc/opencloud-demo/seed.sh & exec opencloud server"]
     environment:

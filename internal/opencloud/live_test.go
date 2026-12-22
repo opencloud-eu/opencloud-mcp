@@ -71,7 +71,7 @@ func live(t *testing.T) (*Client, *Cloud, string) {
 	return c, cloud, user
 }
 
-// hasGraphSearch reports whether the OpenCloud of c has LibreGraph's search, which no release has yet.
+// hasGraphSearch reports whether the OpenCloud of c has LibreGraph's search, which came with 9.3.0.
 func hasGraphSearch(t *testing.T, c *Client) bool {
 	t.Helper()
 
