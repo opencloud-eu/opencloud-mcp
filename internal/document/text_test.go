@@ -5,9 +5,12 @@ import (
 	"compress/zlib"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // pdfOf builds a one-page PDF whose page content is the given stream, declaring pages as its page
@@ -42,8 +45,11 @@ func pdfWith(t *testing.T, content []byte, deflate bool, pages int, font string,
 		fmt.Sprintf("<< /Length %d%s >>\nstream\n%s\nendstream", len(content), filter, content),
 		font,
 	}
-	objects = append(objects, more...)
+	return pdfFile(append(objects, more...))
+}
 
+// pdfFile numbers the objects from 1 0 R, the catalog, and adds the cross-reference table.
+func pdfFile(objects []string) []byte {
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
 
@@ -77,9 +83,9 @@ func toUnicode(codes map[byte]string) string {
 		"1 begincodespacerange <00> <FF> endcodespacerange\n")
 	fmt.Fprintf(&m, "%d beginbfchar\n", len(codes))
 
-	for code, text := range codes {
+	for _, code := range slices.Sorted(maps.Keys(codes)) {
 		fmt.Fprintf(&m, "<%02X> <", code)
-		for _, r := range text {
+		for _, r := range codes[code] {
 			fmt.Fprintf(&m, "%04X", r)
 		}
 		m.WriteString(">\n")
@@ -110,7 +116,7 @@ func TestAPDFsTextFollowsItsFontsToUnicode(t *testing.T) {
 		page[byte(r-0x1D)] = string(r)
 		fmt.Fprintf(&codes, "%02X", r-0x1D)
 	}
-	for code := range page {
+	for _, code := range slices.Sorted(maps.Keys(page)) {
 		fmt.Fprintf(&names, " %d /g%d", code, code)
 		fmt.Fprintf(&procs, " /g%d 7 0 R", code)
 	}
@@ -122,6 +128,61 @@ func TestAPDFsTextFollowsItsFontsToUnicode(t *testing.T) {
 
 	if text, err := Text("page.pdf", printed); err != nil || text != "Ultimate" {
 		t.Errorf("the Type3 font gave %q, err %v", text, err)
+	}
+}
+
+func TestEachPageOfAPDFHasItsOwnFonts(t *testing.T) {
+	page := "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 %d 0 R >> >> >>"
+	font := "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /ToUnicode %d 0 R >>"
+	content := "BT /F1 12 Tf 72 712 Td <010203> Tj ET"
+
+	text, err := Text("pages.pdf", pdfFile([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		fmt.Sprintf(page, 6),
+		fmt.Sprintf(page, 7),
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		fmt.Sprintf(font, 8),
+		fmt.Sprintf(font, 9),
+		toUnicode(map[byte]string{1: "o", 2: "n", 3: "e"}),
+		toUnicode(map[byte]string{1: "t", 2: "w", 3: "o"}),
+	}))
+	if err != nil || text != "one\ntwo" {
+		t.Errorf("text %q, err %v", text, err)
+	}
+}
+
+// the font's encoding knows the letters, but the reader takes ToUnicode alone: what it leaves out
+// is marked as unknown until ledongthuc/pdf#61 falls back per code
+func TestAPDFsCodesMissingInToUnicodeAreMarked(t *testing.T) {
+	partial := pdfWith(t, []byte("BT /F1 12 Tf 72 712 Td <016E64> Tj ET"), false, 1,
+		"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
+		toUnicode(map[byte]string{1: "fi"}))
+
+	want := "fi" + strings.Repeat(string(utf8.RuneError), 2)
+	if text, err := Text("partial.pdf", partial); err != nil || text != want {
+		t.Errorf("text %q, err %v", text, err)
+	}
+}
+
+func TestAPDFWithAnEndlessToUnicodeEndsQuickly(t *testing.T) {
+	m := "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Test def\n" +
+		"1 begincodespacerange <0000> <FFFF> endcodespacerange 100000 beginbfchar\n" +
+		strings.Repeat("<0001> <0041>\n", 100_000) +
+		"endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
+	content := "BT /F1 12 Tf 72 712 Td (" + strings.Repeat("a", 1<<20) + ") Tj ET"
+
+	start := time.Now()
+
+	_, err := Text("cmap.pdf", pdfWith(t, []byte(content), true, 1,
+		"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /ToUnicode 6 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(m), m)))
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a page of a million codes in a font of 100000 was read: %v", err)
+	}
+
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("it took %s", took)
 	}
 }
 
