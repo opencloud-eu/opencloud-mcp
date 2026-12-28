@@ -46,8 +46,8 @@ the server only encrypted, the key stays in the browser, so every tool that read
 files refuses it and says so; the search across all spaces, the trash across all spaces,
 `list_shared_by_me` and the resources leave it out. A file of a vault that someone shares with a
 user who is no member of it is not recognized: OpenCloud does not tell the recipient that the
-space is a vault, so `list_shared_with_me`, `get_item` by id and the notifications show its
-encrypted name.
+space is a vault, so `list_shared_with_me`, `get_item` by id, the notifications and LibreGraph's
+search show its encrypted name.
 
 ## Files and folders
 
