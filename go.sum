@@ -1,8 +1,8 @@
-github.com/ajroetker/pdf v0.0.0-20261020222828-2a3071457411 h1:7QKe4VuErfHxbqrR9KDbJO062XHOYaoDwZV4ln0PS2E=
-github.com/ajroetker/pdf v0.0.0-20261020222828-2a3071457411/go.mod h1:1fEHWurg7pvf5SG6XNE5Q8UZmOwex51Mkx3SLhrW5B4=
 github.com/Masterminds/semver v1.5.0 h1:H65muMkzWKEuNDnfl9d70GUjFniHKHRbFPGBuZ3QEww=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
+github.com/ajroetker/pdf v0.0.0-20261020222828-2a3071457411 h1:7QKe4VuErfHxbqrR9KDbJO062XHOYaoDwZV4ln0PS2E=
+github.com/ajroetker/pdf v0.0.0-20261020222828-2a3071457411/go.mod h1:1fEHWurg7pvf5SG6XNE5Q8UZmOwex51Mkx3SLhrW5B4=
 github.com/coreos/go-oidc/v3 v3.21.0 h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=
 github.com/coreos/go-oidc/v3 v3.21.0/go.mod h1:DYCf24+ncYi+XkIH97GY1+dqoRlbaSI26KVTCI9SrY4=
 github.com/go-jose/go-jose/v4 v4.1.6 h1:sNRkftxFJxwsILiQukqp5z83QBSmntVwmgRY7AqBDO4=
