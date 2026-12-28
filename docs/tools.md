@@ -165,6 +165,7 @@ starts with what is typed, `path` to the documents and folders, a folder with a 
 the folder up to the typed path's last `/`.
 
 - `resources/list` gives the documents of one space per page; the cursor names the next space.
+  The first page leads with the query guide and, for a client that shows them, the [views](#views).
   For one space alone, `list_documents` gives the same entries.
 - A resource has `name` (its path), `title` (a markdown document's first heading, else the file
   name), `mimeType`, `size` and `annotations.lastModified` (RFC 3339).

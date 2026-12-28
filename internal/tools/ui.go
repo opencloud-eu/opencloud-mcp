@@ -153,6 +153,10 @@ func (t *tools) addView(s *mcp.Server, v *mcp.Resource) {
 	}
 
 	s.AddResource(v, t.readView(v))
+
+	if !slices.Contains(t.served, v) {
+		t.served = append(t.served, v)
+	}
 }
 
 // viewOf is v with its _meta.ui: a card that draws its own border, and the origin of the web UI at

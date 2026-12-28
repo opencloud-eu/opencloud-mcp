@@ -212,6 +212,8 @@ type tools struct {
 	reads map[string]bool
 	// views are the addresses of the views, each whether the server offers it
 	views map[string]bool
+	// served are the views the toolsets added, which resources/list names
+	served []*mcp.Resource
 	// viewed is whether a tool added shows its result in a view
 	viewed bool
 }

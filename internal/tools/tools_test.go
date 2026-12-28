@@ -1914,6 +1914,69 @@ func TestEveryToolsetServesTheViewsOfItsTools(t *testing.T) {
 	}
 }
 
+func TestTheViewsAreListedForAClientThatShowsThem(t *testing.T) {
+	fake := opencloudtest.New("alice", token)
+	if err := fake.Space("personal-id", "Alice", "personal", map[string]string{"/mine.md": "Alice's own note."}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := cloud.AppToken("alice", token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		cs   *mcp.ClientSession
+		want []string
+	}{
+		"all":                  {sessionWith(t, cloud, "alice", token, Options{}), []string{browserView.URI, sharesView.URI, historyView.URI}},
+		"of the toolsets":      {sessionWith(t, cloud, "alice", token, Options{Toolsets: []string{"files", "tags"}}), []string{browserView.URI}},
+		"of --views":           {sessionWith(t, cloud, "alice", token, Options{Views: []string{"shares"}}), []string{sharesView.URI}},
+		"a client without any": {textOnly(t, Options{Access: As(c)}), nil},
+	} {
+		res, err := tc.cs.ListResources(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+
+		for _, r := range res.Resources {
+			if r.MIMEType != appMIME {
+				continue
+			}
+
+			got = append(got, r.URI)
+
+			// a host may take the _meta from the listing or from the document
+			read, err := tc.cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: r.URI})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ui, _ := r.Meta["ui"].(map[string]any)
+			if ui["csp"] == nil || !reflect.DeepEqual(r.Meta, read.Contents[0].Meta) {
+				t.Errorf("%s: %s is listed with %v, read with %v", name, r.URI, r.Meta, read.Contents[0].Meta)
+			}
+		}
+
+		slices.Sort(got)
+		slices.Sort(tc.want)
+
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: the views %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestTheTemplateCompletesSpacesAndPaths(t *testing.T) {
 	cs, _ := connect(t)
 
