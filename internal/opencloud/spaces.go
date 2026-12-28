@@ -176,10 +176,11 @@ func (c *Client) DeleteSpace(ctx context.Context, sp Space) error {
 func info(d libregraph.Drive, sp Space) SpaceInfo {
 	root := d.GetRoot()
 	deleted := root.GetDeleted()
+	web, _, _ := strings.Cut(d.GetWebUrl(), "/f/")
 	out := SpaceInfo{
 		Space: Space{
 			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
+			Disabled: deleted.GetState() == "trashed", web: web,
 		},
 		Link: d.GetWebUrl(),
 	}

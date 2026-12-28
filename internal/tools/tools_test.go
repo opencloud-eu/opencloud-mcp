@@ -1192,9 +1192,8 @@ func TestTheSpacesFoldersAndHitsAreShownInTheBrowser(t *testing.T) {
 	// OpenCloud only when the CSP names its origin
 	ui, _ := res.Contents[0].Meta["ui"].(map[string]any)
 	csp, _ := ui["csp"].(map[string]any)
-	// the fake OpenCloud of connect listens on httptest's loopback address
-	if domains, _ := csp["resourceDomains"].([]any); ui["prefersBorder"] != false || len(domains) != 1 ||
-		!regexp.MustCompile(`^http://127\.0\.0\.1:\d+$`).MatchString(fmt.Sprint(domains[0])) {
+	// the origin is the one of the spaces' links, not the address the server reaches OpenCloud at
+	if domains, _ := csp["resourceDomains"].([]any); ui["prefersBorder"] != false || len(domains) != 1 || domains[0] != "https://cloud.example.com" {
 		t.Errorf("the view's document carries no _meta.ui with OpenCloud's origin: %v", res.Contents[0].Meta)
 	}
 
@@ -1259,7 +1258,7 @@ func TestTheSpacesFoldersAndHitsAreShownInTheBrowser(t *testing.T) {
 		it, _ := h.(map[string]any)
 
 		return it["path"] == "restore.md" && it["space"] == "storage$docs" && it["spaceName"] == "Docs" &&
-			regexp.MustCompile(`^http://127\.0\.0\.1:\d+/f/storage\$docs%21[0-9a-f]+$`).MatchString(fmt.Sprint(it["link"]))
+			regexp.MustCompile(`^https://cloud\.example\.com/f/storage\$docs%21[0-9a-f]+$`).MatchString(fmt.Sprint(it["link"]))
 	}) {
 		t.Errorf("what the view of search shows %v", got.StructuredContent)
 	}
@@ -1863,6 +1862,12 @@ func offered(t *testing.T, opts Options) []string {
 func bare(t *testing.T, opts Options) *mcp.ClientSession {
 	t.Helper()
 
+	if opts.Access == nil {
+		opts.Access = func(context.Context, *auth.TokenInfo) (*opencloud.Client, error) {
+			return nil, errors.New("no OpenCloud here")
+		}
+	}
+
 	st, ct := mcp.NewInMemoryTransports()
 
 	ss, err := New(opts).Connect(t.Context(), st, nil)
@@ -1897,7 +1902,7 @@ func TestEveryToolsetServesTheViewsOfItsTools(t *testing.T) {
 				continue
 			}
 
-			// resources/list gives the user's documents, so the view is read by its address
+			// the session has no OpenCloud to list the resources of, so the view is read by its address
 			if _, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: fmt.Sprint(ui["resourceUri"])}); err != nil {
 				t.Errorf("the toolset %s alone leaves out the view of %s: %v", set, tool.Name, err)
 			}

@@ -251,6 +251,35 @@ func TestTheWebDAVSearchFindsInOneSpaceOrAll(t *testing.T) {
 	}
 }
 
+func TestAHitLinksToTheWebAddressOfItsSpace(t *testing.T) {
+	// the fake's web address is https://cloud.example.com, its own a loopback one
+	_, url := cloud(t)
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "Docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, in := range []*Space{nil, &sp} {
+		found, err := c.Search(t.Context(), in, Query{KQL: `(name:"*restore*" OR content:"restore")`, Size: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		dav, err := c.SearchDAV(t.Context(), in, `(name:"*restore*" OR content:"restore")`, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, hits := range [][]Hit{found.Hits, dav} {
+			if len(hits) != 1 || !strings.HasPrefix(hits[0].Link, "https://cloud.example.com/f/") {
+				t.Errorf("in %v: %+v", in, hits)
+			}
+		}
+	}
+}
+
 func TestAnOpenCloudWithoutGraphSearchIsSaid(t *testing.T) {
 	fake, url := cloud(t)
 	fake.NoGraphSearch.Store(true)

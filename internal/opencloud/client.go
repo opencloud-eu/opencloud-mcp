@@ -60,6 +60,8 @@ type Space struct {
 	ETag string `json:"etag,omitempty"`
 	// Disabled is a project space its manager disabled, see DisableSpace.
 	Disabled bool `json:"disabled,omitempty"`
+	// web is the address of the web UI in the space's own link, see Client.Web
+	web string
 }
 
 // HasTrash reports whether the space has a trash of its own; the Shares space and a share received
@@ -149,6 +151,18 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 	}
 
 	return spaces, nil
+}
+
+// Web is the address of OpenCloud's web UI as the links of its spaces have it, which the client may
+// reach at another one, like a container's; without a link it is the client's own.
+func (c *Client) Web(spaces []Space) string {
+	for _, sp := range spaces {
+		if sp.web != "" {
+			return sp.web
+		}
+	}
+
+	return c.base
 }
 
 // SpaceInfos are the spaces the user sees with their quota, readme, image and link, by LibreGraph's

@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud"
 )
 
 // the MCP Apps views, each one HTML file with its script and style inline, which mise run ui
@@ -129,16 +131,9 @@ const inView = " Where the client shows MCP Apps, the user sees the result in a 
 const textInView = " Where the client shows MCP Apps, the user sees the text in a view already: answer what was " +
 	"asked of it instead of repeating it."
 
-// addShares serves sharesView, as addBrowser does the browser; its Copy of a link needs the
-// clipboard, which a host's frame allows only when the view asks for it.
+// addShares serves sharesView, as addBrowser does the browser.
 func (t *tools) addShares(s *mcp.Server) {
-	if !t.views[sharesView.URI] {
-		return
-	}
-
-	v := t.view(sharesView)
-	v.Meta["ui"].(map[string]any)["permissions"] = map[string]any{"clipboardWrite": map[string]any{}}
-	s.AddResource(v, readView(v))
+	t.addView(s, sharesView)
 }
 
 // addBrowser serves browserView; every toolset with a tool it shows adds it, the last one stays.
@@ -157,23 +152,43 @@ func (t *tools) addView(s *mcp.Server, v *mcp.Resource) {
 		return
 	}
 
-	v = t.view(v)
-	s.AddResource(v, readView(v))
+	s.AddResource(v, t.readView(v))
 }
 
-// view is v with its _meta.ui: a card that draws its own border, and OpenCloud's origin in the CSP,
-// as a host such as LibreChat opens a view's link only to an origin the CSP names; resourceDomains
-// is the narrowest list it reads, connectDomains would let the view send requests there.
-func (t *tools) view(v *mcp.Resource) *mcp.Resource {
+// viewOf is v with its _meta.ui: a card that draws its own border, and the origin of the web UI at
+// web in the CSP, as a host such as LibreChat opens a view's link only to an origin the CSP names;
+// resourceDomains is the narrowest list it reads, connectDomains would let the view send requests there.
+func viewOf(v *mcp.Resource, web string) *mcp.Resource {
 	ui := map[string]any{"prefersBorder": false}
-	if u, err := url.Parse(t.cloud); err == nil && u.Host != "" {
+	if u, err := url.Parse(web); err == nil && u.Host != "" {
 		ui["csp"] = map[string]any{"resourceDomains": []string{u.Scheme + "://" + u.Host}}
+	}
+
+	if v == sharesView {
+		// its Copy of a link needs the clipboard, which a host's frame allows only when the view asks for it
+		ui["permissions"] = map[string]any{"clipboardWrite": map[string]any{}}
 	}
 
 	out := *v
 	out.Meta = mcp.Meta{"ui": ui}
 
 	return &out
+}
+
+// web is the address of the web UI, which the links of the user's spaces tell; a view still opens
+// without them, its links then only where the server reaches OpenCloud at the same address.
+func (t *tools) web(ctx context.Context, req *mcp.ReadResourceRequest) string {
+	c, err := t.access(ctx, tokenInfo(ctx, req.Extra))
+	if err == nil {
+		var spaces []opencloud.Space
+		if spaces, err = c.Spaces(ctx); err == nil {
+			return c.Web(spaces)
+		}
+	}
+
+	t.log.WarnContext(ctx, "looking up the web address for a view", "err", err)
+
+	return t.cloud
 }
 
 // withView is the tool's _meta that has an MCP Apps host show its result in v.
@@ -183,13 +198,13 @@ func withView(v *mcp.Resource) mcp.Meta {
 
 // readView is resources/read of v: one document, as a host loads a view without fetching
 // anything, with v's _meta once more, as a host such as LibreChat reads it from the document only.
-func readView(v *mcp.Resource) mcp.ResourceHandler {
-	return func(_ context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+func (t *tools) readView(v *mcp.Resource) mcp.ResourceHandler {
+	return func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		page, err := views.ReadFile("ui/dist/" + v.Name + ".html")
 		if err != nil {
 			return nil, fmt.Errorf("the view %s has no page: %w", v.Name, err)
 		}
 
-		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: v.URI, MIMEType: appMIME, Text: string(page), Meta: v.Meta}}}, nil
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: v.URI, MIMEType: appMIME, Text: string(page), Meta: viewOf(v, t.web(ctx, req)).Meta}}}, nil
 	}
 }

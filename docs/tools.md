@@ -193,8 +193,9 @@ before. A tool with a view names it in `_meta.ui.resourceUri`, the view is a res
 `text/html;profile=mcp-app`, and the page draws the tool's `structuredContent`. The view's own
 `_meta.ui` comes in the listing and in the document of `resources/read`, where hosts such as
 LibreChat read it: `prefersBorder` is false, as a card draws its own, and the CSP's
-`resourceDomains` names OpenCloud's origin, as LibreChat opens a view's link only to an origin
-the CSP names.
+`resourceDomains` names the origin of OpenCloud's links to its spaces, which need not be the
+`OPENCLOUD_URL` the server reaches it at, as LibreChat opens a view's link only to an origin the
+CSP names.
 Every tool result names the tools the server offers in `_meta["opencloud.eu/tools"]`, and a view
 offers a click only where its tool is among them: under `--read-only` or `--toolsets` the actions
 of the left-out tools are not there. Where a host passes no `_meta`, a view offers every click its

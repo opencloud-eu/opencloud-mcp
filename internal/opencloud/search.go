@@ -194,10 +194,11 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	}
 
 	out.Hits = make([]Hit, 0, len(container.Hits))
+	web := c.Web(spaces)
 
 	for _, h := range container.Hits {
 		if hit, ok := hit(h, spaces); ok {
-			hit.Link = c.link(hit.ID)
+			hit.Link = link(web, hit.ID)
 			out.Hits = append(out.Hits, hit)
 		}
 	}
@@ -463,6 +464,7 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	}
 
 	hits := make([]Hit, 0, len(ms.Responses))
+	web := c.Web(spaces)
 
 	for _, r := range ms.Responses {
 		h, ok := davHit(r, spaces)
@@ -470,22 +472,22 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 			continue
 		}
 
-		h.Link = c.link(h.ID)
+		h.Link = link(web, h.ID)
 		hits = append(hits, h)
 	}
 
 	return hits, nil
 }
 
-// link opens the item of the id in OpenCloud's web UI, none without an id. The search gives no web
+// link opens the item of the id in the web UI at web, none without an id. The search gives no web
 // URL; OpenCloud's LibreGraph makes it of the id the same way, the id's ! escaped, which JoinPath
 // would leave.
-func (c *Client) link(id string) string {
+func link(web, id string) string {
 	if id == "" {
 		return ""
 	}
 
-	return c.base + "/f/" + url.PathEscape(id)
+	return web + "/f/" + url.PathEscape(id)
 }
 
 // davHit is a result of the WebDAV search as a Hit of one of the spaces; a result of none of them is not one.
