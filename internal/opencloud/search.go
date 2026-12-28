@@ -165,7 +165,7 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 			return Result{}, c.refused()
 		case http.StatusNotFound:
 			// the route answers no 404 of its own, an unknown space is a scope that matches nothing
-			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which no release has yet")
+			return Result{}, fail(ErrNoGraphSearch, "this OpenCloud has no LibreGraph search, which came with 9.3.0")
 		default:
 			return Result{}, fmt.Errorf("searching %s: %w", where, err)
 		}
