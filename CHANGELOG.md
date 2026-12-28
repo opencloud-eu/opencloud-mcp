@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-07
+## [1.0.0](https://github.com/opencloud-eu/opencloud-mcp/releases/tag/v1.0.0) - 2026-12-28
 
 ### ❤️ Thanks to all contributors! ❤️
 
@@ -8,6 +8,7 @@
 
 ### 💥 Breaking changes
 
+- feat!: search by LibreGraph by default on OpenCloud 9.3.0 [[#40](https://github.com/opencloud-eu/opencloud-mcp/pull/40)]
 - feat!: seed the demo, search by webdav unless --graph-search [[#33](https://github.com/opencloud-eu/opencloud-mcp/pull/33)]
 
 ### ✅ Tests
