@@ -1255,6 +1255,86 @@ func TestLiveAFolderSharedWithThePeerIsWorkedIn(t *testing.T) {
 	sharedFolderIsWorkedIn(t, c, peer(t, cloud), searchesText(t, c))
 }
 
+func TestLiveASharedFolderIsFoundByItsNameAndSearchedIn(t *testing.T) {
+	c, cloud, _ := live(t)
+	other := peer(t, cloud)
+	ctx := t.Context()
+
+	if !hasGraphSearch(t, other) {
+		t.Skip("needs: an opencloud with LibreGraph's search")
+	}
+
+	them, err := other.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spaces, err := c.Spaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personal := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.Type == "personal" })]
+	name := fmt.Sprintf("opencloud-mcp-found-%d", time.Now().UnixNano())
+	query := Query{KQL: fmt.Sprintf("name:%q", "*"+name+"*"), Size: 10}
+
+	if err := c.Write(ctx, personal, name+"/sub/"+name+".md", []byte("# Note")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := c.Delete(context.WithoutCancel(ctx), personal, name); err != nil {
+			t.Errorf("removing %s: %v", name, err)
+		}
+	})
+
+	if _, err := c.Share(ctx, personal, name, []Person{them.Person}, "can edit", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var res Result
+
+	// the share is accepted and the files are indexed in the background
+	for deadline := time.Now().Add(60 * time.Second); len(res.Hits) < 2 && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if res, err = other.Search(ctx, nil, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(res.Hits) != 2 {
+		t.Fatalf("the folder and its file are not found: %+v", res.Hits)
+	}
+
+	if spaces, err = other.Spaces(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mount := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.ID == res.Hits[0].Space })]
+
+	for _, h := range res.Hits {
+		if it, err := other.Item(ctx, mount, h.Path); err != nil || h.Space != mount.ID || it.ID != h.ID || it.Path != h.Path || it.Folder != h.Folder {
+			t.Errorf("the hit %+v is the item %+v %v", h, it, err)
+		}
+	}
+
+	var status struct {
+		Version string `json:"productversion"`
+	}
+
+	if _, err := c.getJSON(ctx, c.base+"/status.php", &status); err != nil {
+		t.Fatal(err)
+	}
+
+	// 9.3.0 takes no share as a scope, opencloud-eu/opencloud#4411 came after it
+	if status.Version == "9.3.0" {
+		return
+	}
+
+	if res, err = other.Search(ctx, &mount, query); err != nil || len(res.Hits) != 1 || res.Hits[0].Path != "sub/"+name+".md" {
+		t.Errorf("in the share %+v %v", res.Hits, err)
+	}
+}
+
 // sharedFolderIsWorkedIn shares a folder below the top of c's personal space with other, which
 // finds it as a mountpoint and reads, writes, lists, looks up, tags and searches in it, and
 // deletes, by the paths below the folder as in a space of its own; it searches the text only

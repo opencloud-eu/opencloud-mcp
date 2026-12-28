@@ -141,6 +141,11 @@ func described(it libregraph.DriveItem, spaces []Space) Item {
 // path below the shared folder; ok is false when the user sees neither.
 func placed(spaces []Space, drive, p, id string) (Space, string, bool) {
 	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == drive }); i >= 0 {
+		// a search answers the shared folder itself with its name as the path in the mountpoint
+		if f := spaces[i].shared; f != nil && id == f.id {
+			p = ""
+		}
+
 		return spaces[i], p, true
 	}
 

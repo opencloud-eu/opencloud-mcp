@@ -955,13 +955,8 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 
 	if g := scopePattern.FindStringSubmatch(pattern); g != nil {
 		pattern = g[2]
-		spaces = nil
-
-		for _, s := range c.spaces {
-			if s.id == g[1] {
-				spaces = []*space{s}
-			}
-		}
+		// a mountpoint is a scope since the OpenCloud after 9.3.0
+		spaces = slices.DeleteFunc(slices.Clone(spaces), func(s *space) bool { return s.id != g[1] })
 	}
 
 	if pattern == "" {
@@ -1054,8 +1049,12 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			continue
 		}
 
+		// a hit in a mountpoint has the id it has in its owner's space
+		o, q := h.space.origin(h.path)
+		id := fileID(o.id, q)
+
 		resource := map[string]any{
-			"id": fileID(h.space.id, h.path), keyName: path.Base(h.path), keySize: h.size,
+			"id": id, keyName: path.Base(h.path), keySize: h.size,
 			"file":            map[string]any{keyMIMEType: "text/plain"},
 			"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
 		}
@@ -1065,12 +1064,12 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 		}
 
 		c.mu.Lock()
-		if tags := c.tags[fileID(h.space.id, h.path)]; len(tags) > 0 {
+		if tags := c.tags[id]; len(tags) > 0 {
 			resource["@libre.graph.tags"] = slices.Clone(tags)
 		}
 		c.mu.Unlock()
 
-		hits = append(hits, map[string]any{"hitId": fileID(h.space.id, h.path), "rank": i + 1, "summary": h.highlights, "resource": resource})
+		hits = append(hits, map[string]any{"hitId": id, "rank": i + 1, "summary": h.highlights, "resource": resource})
 	}
 
 	container := map[string]any{"total": len(m.hits), "moreResultsAvailable": req.From+len(hits) < len(m.hits), "hits": hits}

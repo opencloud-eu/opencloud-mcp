@@ -340,6 +340,9 @@ func TestAnItemOfASharedFolderIsPlacedInTheMountpoint(t *testing.T) {
 		{"f394$eaaa", "trip/sub/note.md", "y", mount.ID, "sub/note.md", true},
 		{"f394$eaaa", "trip", "f394$eaaa!fa48", mount.ID, "", true},
 		{"a0ca$a0ca", "", mount.ID, mount.ID, "", true},
+		// a search names the shared folder itself by its name in the mountpoint
+		{mount.ID, "trip", "f394$eaaa!fa48", mount.ID, "", true},
+		{mount.ID, "sub/note.md", "y", mount.ID, "sub/note.md", true},
 		{"f394$eaaa", "trips/plan.md", "z", "", "", false},
 		{"f394$eaaa", "other/plan.md", "z", "", "", false},
 	} {

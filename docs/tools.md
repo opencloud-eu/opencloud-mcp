@@ -192,7 +192,8 @@ change on; a client of that revision re-reads.
 `search` is OpenCloud's search service, the same one the web UI's search bar uses. `search`
 and `list_favorites` are LibreGraph's `POST /v1beta1/search/query`, which takes OpenCloud's query
 language, KQL, as it is; one space is a `scope:"<space id>"` term in front of the query, all of
-them is the query alone.
+them is the query alone. A folder others share is such a scope only in an OpenCloud after 9.3.0
+(opencloud-eu/opencloud#4411): 9.3.0 finds nothing in it alone, but does among every space.
 
 That route came with OpenCloud 9.3.0. An earlier one answers it with 404; `search` then says to
 start the server with `--no-graph-search`. With it, `search` and `list_favorites` are the WebDAV
