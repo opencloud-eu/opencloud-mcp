@@ -1348,6 +1348,56 @@ func TestADocumentIsReadWhenItsLookupFails(t *testing.T) {
 	}
 }
 
+func TestTheSharesAreListedWhenTheLookupOfTheirItemFails(t *testing.T) {
+	fake := opencloudtest.New("alice", token)
+	if err := fake.Space("storage$docs", "Docs", "project", map[string]string{"/restore.md": guide}); err != nil {
+		t.Fatal(err)
+	}
+
+	// the shares take the item's id alone, the lookup of its details has a query
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (strings.HasSuffix(r.URL.Path, "/root:/restore.md") || strings.HasSuffix(r.URL.Path, "/items/storage$docs")) && r.URL.RawQuery != "" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cs := session(t, cloud, "alice", token)
+
+	if out, isErr := call(t, cs, "get_item", map[string]any{"space": "Docs", "path": "restore.md"}); !isErr {
+		t.Fatalf("the lookup does not fail: %q", out)
+	}
+
+	if out, isErr := call(t, cs, "create_link", map[string]any{"space": "Docs", "path": "restore.md", "password": "Demo-Pass-2026!"}); isErr {
+		t.Fatal(out)
+	}
+
+	for tool, args := range map[string]map[string]any{
+		"list_permissions":   {"space": "Docs", "path": "restore.md"},
+		"list_space_members": {"space": "Docs"},
+	} {
+		got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		a, _ := got.StructuredContent.(map[string]any)
+		// what LibreGraph's permissions give beside the grants, of which the space has none
+		if roles, _ := a["roles"].([]any); got.IsError || len(roles) == 0 {
+			t.Errorf("%s %v %v", tool, got.Content, got.StructuredContent)
+		}
+	}
+}
+
 func TestTheHistoryIsShownInItsView(t *testing.T) {
 	alice, bob, _ := connectBoth(t)
 

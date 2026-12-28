@@ -338,7 +338,7 @@ func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, access{}, err
 	}
 
-	a, err := accessOf(ctx, c, sp, "")
+	a, err := t.accessOf(ctx, c, sp, "")
 	if err != nil {
 		return nil, access{}, err
 	}

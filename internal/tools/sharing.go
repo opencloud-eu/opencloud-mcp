@@ -222,7 +222,7 @@ func (t *tools) listPermissions(ctx context.Context, req *mcp.CallToolRequest, i
 		return nil, access{}, err
 	}
 
-	a, err := accessOf(ctx, c, sp, p)
+	a, err := t.accessOf(ctx, c, sp, p)
 	if err != nil {
 		return nil, access{}, err
 	}
@@ -231,25 +231,28 @@ func (t *tools) listPermissions(ctx context.Context, req *mcp.CallToolRequest, i
 }
 
 // accessOf is the file or folder p of the space, or the space itself, with its shares and links.
-func accessOf(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (access, error) {
+func (t *tools) accessOf(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (access, error) {
 	perms, err := c.Permissions(ctx, sp, p)
 	if err != nil {
 		return access{}, err
 	}
 
-	// the view's name, kind and link; the permissions say none of them
-	it, err := c.Item(ctx, sp, p)
-	if err != nil {
-		return access{}, err
+	out := access{Space: sp, Path: p, Grants: perms.Grants, Roles: perms.Roles}
+
+	// the view's name, kind and link; the permissions say none of them, and stand without them
+	if it, err := c.Item(ctx, sp, p); err != nil {
+		t.log.WarnContext(ctx, "looking up the item of the shares", "space", sp.ID, "path", p, "err", err)
+	} else {
+		out.Path, out.Folder, out.Link = it.Path, it.Folder, it.Link
 	}
 
-	return access{Space: sp, Path: it.Path, Folder: it.Folder, Link: it.Link, Grants: perms.Grants, Roles: perms.Roles}, nil
+	return out, nil
 }
 
 // shown is res of a change with what the shares view shows after it: all shares and links of the
 // item read again, the changed ones marked.
 func (t *tools) shown(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string, res *mcp.CallToolResult, changed ...string) (*mcp.CallToolResult, access, error) {
-	a, err := accessOf(ctx, c, sp, p)
+	a, err := t.accessOf(ctx, c, sp, p)
 	if err != nil {
 		// the change is done, failing the call would tell the model otherwise; the view shows less
 		t.log.WarnContext(ctx, "reading the shares after a change", "space", sp.ID, "path", p, "err", err)
