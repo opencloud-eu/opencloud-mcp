@@ -60,7 +60,8 @@ export default function Filters({ filter, hits, search }) {
     filter.modifiedAfter && (period ? t(`filter.periods.${period}`) : t("filter.since", { date: date(filter.modifiedAfter) }));
 
   const again = (change) => {
-    const args = { ...filter, ...change };
+    // the page asked for is one of the old hits
+    const args = { ...filter, offset: undefined, ...change };
     for (const [k, v] of Object.entries(args)) {
       if (v === undefined || (Array.isArray(v) && !v.length)) {
         delete args[k];

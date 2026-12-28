@@ -172,6 +172,18 @@ describe("the browser", () => {
     await waitFor(() => expect(document.body.style.minHeight).toBe(""));
   });
 
+  test("starts at the first hit again when a filter changes", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const app = host();
+    const result = { ...results.search.structuredContent, filter: { query: "restore", limit: 10, offset: 10 } };
+    render(<BrowserView app={app} can={() => true} result={result} content={[]} again={null} error="" />);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("filter.type") }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: i18n.t("filter.types.pdf") }));
+    await waitFor(() => expect(app.callServerTool).toHaveBeenCalled());
+    expect(app.callServerTool.mock.calls[0][0]).toEqual({ name: "search", arguments: { query: "restore", limit: 10, type: "pdf" } });
+  });
+
   test("goes back to the host's result without a call", async () => {
     const app = show("read_file");
     const back = { name: i18n.t("common.back") };
