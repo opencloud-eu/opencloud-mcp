@@ -95,6 +95,12 @@ func showsViews(c *mcp.ClientCapabilities) bool {
 	return slices.Contains(types, any(appMIME))
 }
 
+// viewedIn is whether the client of a call shows its result in v, which then needs the text the
+// model has beside it; without a view that would be the same text twice.
+func (t *tools) viewedIn(req *mcp.CallToolRequest, v *mcp.Resource) bool {
+	return t.views[v.URI] && showsViews(req.ClientCapabilities())
+}
+
 // withoutView is tool without its view: no _meta.ui, and no word of a view in its description.
 func withoutView(tool *mcp.Tool) *mcp.Tool {
 	if tool.Meta["ui"] == nil {

@@ -238,22 +238,24 @@ type reading struct {
 	Space    opencloud.Space `json:"space"`
 	Path     string          `json:"path"`
 	MIMEType string          `json:"mimeType,omitempty"`
-	Text     string          `json:"text"`
-	Link     string          `json:"link,omitempty"`
+	// Text is for a view alone, a client without one has it as the result's text.
+	Text *string `json:"text,omitempty"`
+	Link string  `json:"link,omitempty"`
 	// Pictured says the result's image is a preview of the file, which the view shows for its text.
 	Pictured bool `json:"pictured,omitempty"`
 }
 
 func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, reading, error) {
-	r, err := t.read(ctx, req, in.Space, in.Path)
+	r, body, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
 		return nil, reading{}, err
 	}
 
-	out := text(asRead(r.Text))
-	r.Text = clip(r.Text)
+	if t.viewedIn(req, browserView) {
+		r.Text = new(clip(body))
+	}
 
-	return out, r, nil
+	return text(asRead(body)), r, nil
 }
 
 // asRead is a document's text as a read gives it: cut past maxText, a cut markdown document
@@ -268,14 +270,14 @@ func asRead(body string) string {
 }
 
 func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, reading, error) {
-	r, err := t.read(ctx, req, in.Space, in.Path)
+	r, body, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
 		return nil, reading{}, err
 	}
 
-	section, ok := document.Section(r.Text, in.Heading)
+	section, ok := document.Section(body, in.Heading)
 	if !ok {
-		outline := document.Outline(r.Text)
+		outline := document.Outline(body)
 		if len(outline) == 0 {
 			return nil, reading{}, fmt.Errorf("%s has no headings; read it whole with read_file", in.Path)
 		}
@@ -283,9 +285,12 @@ func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in op
 		return nil, reading{}, fmt.Errorf("%s has no heading %q; its headings are: %s", in.Path, in.Heading, strings.Join(outline, "; "))
 	}
 
-	r.Text = clip(section)
+	section = clip(section)
+	if t.viewedIn(req, browserView) {
+		r.Text = &section
+	}
 
-	return text(r.Text), r, nil
+	return text(section), r, nil
 }
 
 func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note) (*mcp.CallToolResult, listing, error) {
@@ -575,36 +580,36 @@ func (t *tools) at(ctx context.Context, req *mcp.CallToolRequest, space, p strin
 	return c, sp, p, nil
 }
 
-// read is a file of the space as text.
-func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (reading, error) {
+// read is a file of the space and its text.
+func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (reading, string, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return reading{}, err
+		return reading{}, "", err
 	}
 
 	sp, err := c.Space(ctx, space)
 	if err != nil {
-		return reading{}, err
+		return reading{}, "", err
 	}
 
 	return t.readIn(ctx, c, sp, p)
 }
 
 // readIn is read in a space already found.
-func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, error) {
+func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Space, p string) (reading, string, error) {
 	b, err := c.Read(ctx, sp, p)
 	if err != nil {
-		return reading{}, err
+		return reading{}, "", err
 	}
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return reading{}, fmt.Errorf("%s is not a text file or PDF", p)
+		return reading{}, "", fmt.Errorf("%s is not a text file or PDF", p)
 	} else if err != nil {
-		return reading{}, fmt.Errorf("%s cannot be read as text: %w", p, err)
+		return reading{}, "", fmt.Errorf("%s cannot be read as text: %w", p, err)
 	}
 
-	out := reading{Space: sp, Path: p, Text: body}
+	out := reading{Space: sp, Path: p}
 
 	// the view's type and link; the content alone says neither, and the text is read without them
 	if it, err := c.Item(ctx, sp, p); err != nil {
@@ -613,7 +618,7 @@ func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 		out.Path, out.MIMEType, out.Link = it.Path, it.MIMEType, it.Link
 	}
 
-	return out, nil
+	return out, body, nil
 }
 
 // clip cuts s past maxText characters, saying so.

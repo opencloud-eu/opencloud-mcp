@@ -96,8 +96,9 @@ type versionRead struct {
 	Space   opencloud.Space `json:"space"`
 	Path    string          `json:"path"`
 	Version string          `json:"version"`
-	Text    string          `json:"text"`
-	// Current is the file's text now, left out when it could not be read as text.
+	// Text is for a view alone, as in reading.
+	Text *string `json:"text,omitempty"`
+	// Current is the file's text now, for a view alone, left out when it could not be read as text.
 	Current *string `json:"current,omitempty"`
 	Link    string  `json:"link,omitempty"`
 }
@@ -120,14 +121,18 @@ func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in ve
 		return nil, versionRead{}, fmt.Errorf("the version of %s cannot be read as text: %w", p, err)
 	}
 
-	out := versionRead{Space: sp, Path: p, Version: in.Version, Text: clip(body)}
+	out := versionRead{Space: sp, Path: p, Version: in.Version}
+	if !t.viewedIn(req, historyView) {
+		return text(asRead(body)), out, nil
+	}
+
+	out.Text = new(clip(body))
 
 	// the version is read, the view shows it without what changed when the file itself fails
-	if now, err := t.readIn(ctx, c, sp, p); err != nil {
+	if now, text, err := t.readIn(ctx, c, sp, p); err != nil {
 		t.log.WarnContext(ctx, "reading the file beside its version", "space", sp.ID, "path", p, "err", err)
 	} else {
-		current := clip(now.Text)
-		out.Current, out.Link = &current, now.Link
+		out.Current, out.Link = new(clip(text)), now.Link
 	}
 
 	return text(asRead(body)), out, nil

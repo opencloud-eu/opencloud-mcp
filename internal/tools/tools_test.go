@@ -2127,6 +2127,66 @@ func TestAClientThatShowsNoViewsGetsTheToolsAsText(t *testing.T) {
 	}
 }
 
+func TestADocumentsTextComesTwiceOnlyForAView(t *testing.T) {
+	fake := opencloudtest.New("alice", token)
+	if err := fake.Space("storage$docs", "Docs", "project", map[string]string{"/restore.md": guide}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := cloud.AppToken("alice", opencloud.Secret(token))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, s := range map[string]struct {
+		cs    *mcp.ClientSession
+		twice bool
+	}{
+		"a client with views":    {bare(t, Options{Access: As(c)}), true},
+		"a client without":       {textOnly(t, Options{Access: As(c)}), false},
+		"a server without views": {bare(t, Options{Access: As(c), Views: []string{}}), false},
+	} {
+		if out, isErr := call(t, s.cs, "write_file", map[string]any{"space": "Docs", "path": "restore.md", "content": guide}); isErr {
+			t.Fatal(out)
+		}
+
+		list, _ := call(t, s.cs, "list_versions", map[string]any{"space": "Docs", "path": "restore.md"})
+		_, key, _ := strings.Cut(strings.SplitN(list, "\n", 2)[0], "key ")
+
+		for tool, more := range map[string]map[string]any{
+			"read_file": {}, "read_section": {"heading": "single file"}, "read_version": {"version": key},
+		} {
+			args := map[string]any{"space": "Docs", "path": "restore.md"}
+			maps.Copy(args, more)
+
+			got, err := s.cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got.IsError || len(got.Content) != 1 {
+				t.Fatalf("%s for %s %v", tool, name, got.Content)
+			}
+
+			r, _ := got.StructuredContent.(map[string]any)
+			_, text := r["text"]
+			_, current := r["current"]
+
+			if r["path"] != "restore.md" || text != s.twice || current != (s.twice && tool == "read_version") {
+				t.Errorf("%s for %s gives %v", tool, name, got.StructuredContent)
+			}
+		}
+	}
+}
+
 func TestTheViewsLeftOutAnswerAsText(t *testing.T) {
 	cs := bare(t, Options{Views: []string{"history"}})
 

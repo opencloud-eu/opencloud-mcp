@@ -256,7 +256,7 @@ When that read fails, the view shows less, and the change still counts as done.
 A document reads the same wherever it opens, from `read_file`, `read_section` or a click on Read:
 markdown rendered with GitHub's tables, strikethrough and task lists, other text as written, under
 the breadcrumb to its folder. The view gets the text as the model does, cut at the same length,
-without the outline; a link in the markdown opens through the host, an image shows its words.
+without the outline, in `structuredContent`, where a client that shows no views does not get it a second time; a link in the markdown opens through the host, an image shows its words.
 
 `list_permissions` and `list_space_members` show who has access in `ui://opencloud/shares`, under
 the name of the file, folder or space and a button that opens it in OpenCloud: people and groups
@@ -275,7 +275,7 @@ the file, folder or space, its space and folder. `list_versions` puts the file a
 with a button that opens it in OpenCloud, then each earlier version, newest first, with its size and
 when it was written; when the file itself cannot be read, the versions show alone. `read_version`
 shows what changed from the version to the file now, line by line, with long runs of lines both
-share folded; it reads the file too, and its text for the model is the version alone. When the
+share folded; for a client that shows views it reads the file too, and its text for the model is the version alone. When the
 file now cannot be read as text, the view shows the version as written. `list_activities` shows
 who did what and when, newest first, each with the initials of who did it.
 `list_notifications` shows the user's notifications there too, newest first, each with what it is
