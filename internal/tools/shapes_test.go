@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"maps"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud"
 )
 
 var update = flag.Bool("update", false, "write the results the views are tested with into testdata/views, and the tool lists into testdata/tools")
@@ -254,8 +257,17 @@ func TestTheViewsGetTheResultsOfTheirTools(t *testing.T) {
 const toolLists = "testdata/tools"
 
 func TestTheClientsOnTheTypeScriptSDKGetTheToolList(t *testing.T) {
-	webdav, _ := connect(t)
-	graph, _ := connectGraph(t)
+	graph, fake := connect(t)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	webdav := sessionWith(t, cloud, "alice", token, Options{NoGraphSearch: true})
 
 	for name, cs := range map[string]*mcp.ClientSession{"webdav": webdav, "graph": graph} {
 		res, err := cs.ListTools(t.Context(), nil)

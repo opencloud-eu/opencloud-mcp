@@ -49,18 +49,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil || cfg.graphSearch {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.views != nil || cfg.noGraph {
 		t.Errorf("per request %+v %v", cfg, err)
 	}
 
-	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envGraph: "true"})
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envNoGraph: "true"})
 
-	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.graphSearch {
-		t.Errorf("graph search by env %+v %v", cfg, err)
+	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.noGraph {
+		t.Errorf("no graph search by env %+v %v", cfg, err)
 	}
 
-	if cfg, err = configure([]string{"--graph-search=false"}, e, io.Discard); err != nil || cfg.graphSearch {
-		t.Errorf("no graph search by flag over env %+v %v", cfg, err)
+	if cfg, err = configure([]string{"--no-graph-search=false"}, e, io.Discard); err != nil || cfg.noGraph {
+		t.Errorf("graph search by flag over env %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envToolsets: "trash", envReadOnly: "true"})
@@ -194,7 +194,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
 		{[]string{"--views", "browser,none"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no view "none"; there are browser, shares, history, or none`},
-		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envGraph: "sometimes"}), `OPENCLOUD_MCP_GRAPH_SEARCH is "sometimes"`},
+		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envNoGraph: "sometimes"}), `OPENCLOUD_MCP_NO_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":0", "--oidc-exchange-audience", "web"}, with(nil, nil), "needs all of"},
@@ -438,6 +438,53 @@ func TestOneConfiguredUserIsServedOverStreamableHTTP(t *testing.T) {
 	}
 
 	s.neverLogged(t, token)
+}
+
+func TestOneConfiguredUserIsReachedFromThisMachineOnly(t *testing.T) {
+	s := start(t, config{user: "alice", token: token}, nil)
+	port := s.url[strings.LastIndex(s.url, ":"):]
+
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+	for _, c := range []struct {
+		name    string
+		host    string
+		headers map[string]string
+		status  int
+	}{
+		{"this machine", "", nil, http.StatusOK},
+		// the DNS rebinding protection of the go-sdk's streamable handler
+		{"a foreign host", "evil.example" + port, nil, http.StatusForbidden},
+		// http.CrossOriginProtection in front of it
+		{"another site", "", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/mcp", strings.NewReader(initialize))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+
+		if c.host != "" {
+			req.Host = c.host
+		}
+
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != c.status {
+			t.Errorf("%s: %d, want %d", c.name, resp.StatusCode, c.status)
+		}
+	}
 }
 
 func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
