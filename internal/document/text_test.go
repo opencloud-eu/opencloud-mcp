@@ -152,37 +152,59 @@ func TestEachPageOfAPDFHasItsOwnFonts(t *testing.T) {
 	}
 }
 
-// the font's encoding knows the letters, but the reader takes ToUnicode alone: what it leaves out
-// is marked as unknown until ledongthuc/pdf#61 falls back per code
-func TestAPDFsCodesMissingInToUnicodeAreMarked(t *testing.T) {
+func TestAPDFsCodesMissingInToUnicodeFollowTheEncoding(t *testing.T) {
 	partial := pdfWith(t, []byte("BT /F1 12 Tf 72 712 Td <016E64> Tj ET"), false, 1,
 		"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
 		toUnicode(map[byte]string{1: "fi"}))
 
-	want := "fi" + strings.Repeat(string(utf8.RuneError), 2)
-	if text, err := Text("partial.pdf", partial); err != nil || text != want {
+	if text, err := Text("partial.pdf", partial); err != nil || text != "find" {
+		t.Errorf("text %q, err %v", text, err)
+	}
+}
+
+// stream is a stream object of the given content.
+func stream(content string) string {
+	return fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content)
+}
+
+func TestATwoByteFontIsReadByTheRangesOfItsToUnicode(t *testing.T) {
+	// counted up, listed, a pair of surrogates, and a code no range holds
+	text, err := Text("ranges.pdf", pdfWith(t, []byte("BT /F1 12 Tf [<00010003> -20 <0010>] TJ T* <00110021> Tj <0099> Tj ET"), false, 1,
+		"<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Vendor /Encoding /Identity-H /ToUnicode 6 0 R >>",
+		stream("1 begincodespacerange <0000> <FFFF> endcodespacerange\n"+
+			"3 beginbfrange\n<0020> <0021> <D83DDE00>\n<0001> <0003> <0041>\n<0010> <0011> [<00660069> <0078>]\nendbfrange")))
+	if err != nil || text != "ACfi\nx\U0001F601"+string(utf8.RuneError) {
 		t.Errorf("text %q, err %v", text, err)
 	}
 }
 
 func TestAPDFWithAnEndlessToUnicodeEndsQuickly(t *testing.T) {
-	m := "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Test def\n" +
-		"1 begincodespacerange <0000> <FFFF> endcodespacerange 100000 beginbfchar\n" +
-		strings.Repeat("<0001> <0041>\n", 100_000) +
-		"endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
-	content := "BT /F1 12 Tf 72 712 Td (" + strings.Repeat("a", 1<<20) + ") Tj ET"
+	const font = "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>"
+
+	content := []byte("BT /F1 12 Tf 72 712 Td (" + strings.Repeat("a", 1<<20) + ") Tj ET")
+	entries := "10000 beginbfchar\n" + strings.Repeat("<0001> <0041>\n", 10_000) + "endbfchar\n"
 
 	start := time.Now()
 
-	_, err := Text("cmap.pdf", pdfWith(t, []byte(content), true, 1,
-		"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Vendor /ToUnicode 6 0 R >>",
-		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(m), m)))
-	if !errors.Is(err, ErrTooLarge) {
-		t.Errorf("a page of a million codes in a font of 100000 was read: %v", err)
+	text, err := Text("cmap.pdf", pdfWith(t, content, true, 1, font, stream(entries)))
+	if err != nil || len(text) != 1<<20 {
+		t.Errorf("read %d bytes, err %v", len(text), err)
 	}
 
-	if took := time.Since(start); took > 2*time.Second {
+	// looking each code up entry by entry takes three times as long
+	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("it took %s", took)
+	}
+
+	endless := stream(strings.Repeat(entries, maxToUnicodeBytes/len(entries)+1))
+	if _, err := Text("bomb.pdf", pdfWith(t, content, true, 1, font, endless)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a ToUnicode past the limit was read: %v", err)
+	}
+
+	// each code a text of its own
+	long := stream("1 beginbfchar <61> <" + strings.Repeat("0041", 1000) + "> endbfchar")
+	if _, err := Text("long.pdf", pdfWith(t, content, true, 1, font, long)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a page past the limit was read: %v", err)
 	}
 }
 
