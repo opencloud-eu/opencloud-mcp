@@ -41,9 +41,13 @@ it there, like a viewer writing.
 | `remove_space_member` | changes | Graph | takes a member's access away                                                       |
 
 A vault, a project space OpenCloud's web app encrypts end to end, is listed with `vault` set, and
-the tools of this section work on it. Its names and contents reach the server only encrypted, the
-key stays in the browser, so every tool that reads or changes its files refuses it and says so;
-the search across all spaces, the trash across all spaces and the resources leave it out.
+the tools of this section work on it, except for its readme and image. Its names and contents reach
+the server only encrypted, the key stays in the browser, so every tool that reads or changes its
+files refuses it and says so; the search across all spaces, the trash across all spaces,
+`list_shared_by_me` and the resources leave it out. A file of a vault that someone shares with a
+user who is no member of it is not recognized: OpenCloud does not tell the recipient that the
+space is a vault, so `list_shared_with_me`, `get_item` by id and the notifications show its
+encrypted name.
 
 ## Files and folders
 
@@ -163,8 +167,8 @@ opencloud:///spaces/<space id>/<path>
 ```
 
 each segment path-escaped, also served as the template `opencloud:///spaces/{space}/{+path}`.
-The template completes (`completion/complete`): `space` to the ids of the spaces whose name or id
-starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
+The template completes (`completion/complete`): `space` to the ids of the spaces, vaults aside,
+whose name or id starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
 the folder up to the typed path's last `/`.
 
 - `resources/list` gives the documents of one space per page; the cursor names the next space.

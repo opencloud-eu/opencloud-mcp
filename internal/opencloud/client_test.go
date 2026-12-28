@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud/opencloudtest"
 )
@@ -623,9 +624,17 @@ func TestAVaultIsKnownAndItsFilesAreKeptOut(t *testing.T) {
 		t.Errorf("docs %+v, %v", docs, err)
 	}
 
-	hits, err := c.Search(t.Context(), nil, `content:"own note"`, 10)
-	if err != nil || len(hits) != 1 || hits[0].Space != "personal" {
-		t.Errorf("hits %+v, %v", hits, err)
+	res, err := c.Search(t.Context(), nil, Query{KQL: `content:"own note"`, Size: 10})
+	if err != nil || res.Total != 1 || len(res.Hits) != 1 || res.Hits[0].Space != "personal" {
+		t.Errorf("hits %+v, %v", res, err)
+	}
+
+	if _, err := c.Search(t.Context(), &sp, Query{KQL: "name:secret", Size: 10}); !errors.Is(err, ErrVault) {
+		t.Errorf("searching the vault %v", err)
+	}
+
+	if _, err := c.SearchDAV(t.Context(), &sp, "name:secret", 10); !errors.Is(err, ErrVault) {
+		t.Errorf("searching the vault by WebDAV %v", err)
 	}
 
 	it, err := c.Item(t.Context(), sp, "secret.md")
@@ -635,5 +644,103 @@ func TestAVaultIsKnownAndItsFilesAreKeptOut(t *testing.T) {
 
 	if _, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
 		t.Errorf("by id %v", err)
+	}
+}
+
+func TestTheHitsOfAVaultTakeNoPlaceInTheLimit(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/plan-a.md": "x", "/plan-b.md": "x"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	// the fake walks the spaces in their order, so the vault's hits come first
+	if err := fake.Space("storage$later", "Later", "project", map[string]string{"/plan.md": "x"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	res, err := c.Search(t.Context(), nil, Query{KQL: `name:"*plan*"`, Size: 1})
+	if err != nil || res.Total != 1 || res.More || len(res.Hits) != 1 || res.Hits[0].Space != "storage$later" {
+		t.Errorf("found %+v, %v", res, err)
+	}
+
+	hits, err := c.SearchDAV(t.Context(), nil, `name:"*plan*"`, 1)
+	if err != nil || len(hits) != 1 || hits[0].Space != "storage$later" {
+		t.Errorf("by WebDAV %+v, %v", hits, err)
+	}
+}
+
+func TestWhatIsSharedOfAVaultIsLeftOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	for space, p := range map[string]string{"Vault": "secret.md", "Docs": "restore.md"} {
+		sp, err := c.Space(t.Context(), space)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.CreateLink(t.Context(), sp, p, "view", "Demo-Pass-2026!", "", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := c.SharedByMe(t.Context()); err != nil || len(out) != 1 || out[0].SpaceName != "Docs" {
+		t.Errorf("shared by me %+v, %v", out, err)
+	}
+}
+
+func TestTheReadmeAndImageOfAVaultAreKeptOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "Vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secret, name := "secret.md", "Safe"
+
+	if got, err := c.UpdateSpace(t.Context(), sp, SpaceChange{Readme: &secret, Image: &secret}); err != nil || got.Readme != secret || got.Image != secret {
+		t.Fatalf("before it is a vault %+v, %v", got, err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if sp, err = c.Space(t.Context(), "Vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := c.SpaceInfo(t.Context(), sp); err != nil || !got.Vault || got.Readme != "" || got.Image != "" {
+		t.Errorf("its info %+v, %v", got, err)
+	}
+
+	for _, ch := range []SpaceChange{{Readme: &secret}, {Image: &secret}} {
+		if _, err := c.UpdateSpace(t.Context(), sp, ch); !errors.Is(err, ErrVault) {
+			t.Errorf("changing it %v", err)
+		}
+	}
+
+	if got, err := c.UpdateSpace(t.Context(), sp, SpaceChange{Name: &name}); err != nil || got.Name != name || !got.Vault {
+		t.Errorf("renamed %+v, %v", got, err)
 	}
 }

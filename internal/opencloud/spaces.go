@@ -99,6 +99,10 @@ func (c *Client) UpdateSpace(ctx context.Context, sp Space, ch SpaceChange) (Spa
 			continue
 		}
 
+		if err := sp.Readable(); err != nil {
+			return SpaceInfo{}, err
+		}
+
 		p, err := filePath(*f.p)
 		if err != nil {
 			return SpaceInfo{}, err
@@ -190,6 +194,11 @@ func info(d libregraph.Drive, sp Space) SpaceInfo {
 
 	if q := d.Quota; q != nil {
 		out.Quota = &Quota{Total: q.GetTotal(), Used: q.GetUsed(), Remaining: q.GetRemaining(), State: q.GetState()}
+	}
+
+	// a vault's paths are encrypted
+	if out.Vault {
+		return out
 	}
 
 	for _, s := range d.Special {

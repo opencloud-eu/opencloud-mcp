@@ -762,6 +762,8 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 		return
 	}
 
+	rep.Search.Pattern, spaces = without(rep.Search.Pattern, spaces)
+
 	c.mu.Lock()
 	c.searches = append(c.searches, rep.Search.Pattern)
 	c.mu.Unlock()
@@ -897,7 +899,28 @@ func (c *Cloud) searched(w http.ResponseWriter, r *http.Request, mine []*space) 
 	return true
 }
 
-var scopePattern = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+var (
+	scopePattern   = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+	withoutPattern = regexp.MustCompile(`^\((.*)\)((?: AND NOT rootid:"[^"]+")+)$`)
+)
+
+// without is the pattern before its NOT rootid terms, and the spaces they leave.
+func without(pattern string, spaces []*space) (string, []*space) {
+	g := withoutPattern.FindStringSubmatch(pattern)
+	if g == nil {
+		return pattern, spaces
+	}
+
+	kept := make([]*space, 0, len(spaces))
+
+	for _, s := range spaces {
+		if !strings.Contains(g[2], `"`+s.id+`"`) {
+			kept = append(kept, s)
+		}
+	}
+
+	return g[1], kept
+}
 
 // graphSearch answers LibreGraph's POST /v1beta1/search/query like search does the REPORT: the
 // scope term names the space, the rest is the pattern. The aggregations it serves are what the
@@ -937,6 +960,8 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			}
 		}
 	}
+
+	pattern, spaces = without(pattern, spaces)
 
 	if pattern == "" {
 		graphError(w, http.StatusBadRequest, "the query is empty")

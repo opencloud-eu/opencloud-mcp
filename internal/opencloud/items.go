@@ -82,6 +82,7 @@ func (c *Client) ItemByID(ctx context.Context, id string) (Item, error) {
 	}
 
 	out := described(it, spaces)
+	// the space of a received share is not listed and answers 404, so whether it is a vault stays unknown
 	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == out.Space }); i >= 0 {
 		if err := spaces[i].Readable(); err != nil {
 			return Item{}, err
