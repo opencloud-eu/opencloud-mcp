@@ -54,7 +54,7 @@ func spaceCompletions(ctx context.Context, c *opencloud.Client, typed string) (*
 	var out []string
 
 	for _, sp := range spaces {
-		if startsWith(sp.Name, typed) || startsWith(sp.ID, typed) {
+		if !sp.Vault && (startsWith(sp.Name, typed) || startsWith(sp.ID, typed)) {
 			out = append(out, sp.ID)
 		}
 	}

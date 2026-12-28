@@ -1164,4 +1164,21 @@ func TestAVaultIsListedAndItsFilesAreRefused(t *testing.T) {
 			t.Errorf("resource %s", r.URI)
 		}
 	}
+
+	res, err := cs.Complete(t.Context(), &mcp.CompleteParams{
+		Ref:      &mcp.CompleteReference{Type: "ref/resource", URI: template.URITemplate},
+		Argument: mcp.CompleteParamsArgument{Name: "space", Value: "storage"},
+	})
+	if err != nil || !slices.Equal(res.Completion.Values, []string{"storage$docs"}) {
+		t.Errorf("completed %+v, %v", res, err)
+	}
+}
+
+func TestAChangeInAVaultIsNoChangeOfTheList(t *testing.T) {
+	w := &watcher{}
+	w.compare(t.Context(), nil, []opencloud.Space{{ID: "storage$docs", ETag: "1"}, {ID: "storage$vault", ETag: "1", Vault: true}}, false)
+
+	if want := map[string]string{"storage$docs": "1"}; !maps.Equal(w.roots, want) {
+		t.Errorf("watched %v, want %v", w.roots, want)
+	}
 }

@@ -115,6 +115,11 @@ func (w *watcher) compare(ctx context.Context, c *opencloud.Client, spaces []ope
 	roots := map[string]string{}
 
 	for _, sp := range spaces {
+		// the resources leave a vault out
+		if sp.Vault {
+			continue
+		}
+
 		roots[sp.ID] = sp.ETag
 		if old, seen := w.roots[sp.ID]; !seen || old != sp.ETag {
 			moved[sp.ID] = sp
