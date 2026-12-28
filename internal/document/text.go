@@ -31,6 +31,8 @@ const (
 	maxPageBytes = 8 << 20
 	// reading stops once this much text is in hand
 	maxChars = 1 << 20
+	// the ToUnicode streams of a document inflated past this together are a bomb too
+	maxToUnicodeBytes = 16 << 20
 )
 
 // Text is the text of a file: text as written, the text layer of a PDF.
@@ -63,7 +65,7 @@ func pdfText(data []byte) (text string, err error) {
 
 	var b strings.Builder
 
-	fonts := map[string]*pdf.Font{}
+	fonts := &fonts{read: map[string]*font{}, left: maxToUnicodeBytes}
 	read := 0
 
 	for i := 1; i <= min(r.NumPage(), maxPages) && b.Len() <= maxChars; i++ {
@@ -78,16 +80,9 @@ func pdfText(data []byte) (text string, err error) {
 			return "", ErrTooLarge
 		}
 
-		for _, f := range p.Fonts() {
-			if _, ok := fonts[f]; !ok {
-				font := p.Font(f)
-				fonts[f] = &font
-			}
-		}
-
-		text, err := p.GetPlainText(fonts)
+		text, err := pageText(p, fonts)
 		if err != nil {
-			return "", ErrNoText
+			return "", err
 		}
 
 		b.WriteString(text)
