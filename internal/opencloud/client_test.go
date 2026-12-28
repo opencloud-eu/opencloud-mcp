@@ -408,6 +408,35 @@ func TestNoAppsAndNoTagsAreEmptyLists(t *testing.T) {
 	}
 }
 
+func TestAnAppIsNamedByTheStartOnlyItHas(t *testing.T) {
+	fake, _ := cloud(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/app/list" {
+			fake.ServeHTTP(w, r)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"mime-types": [{"ext": "md", "app_providers": [{"name": "Collabora"}, {"name": "CollaboraOnline"}, {"name": "OnlyOffice"}]}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := client(t, srv.URL, token)
+	sp := Space{ID: driveID, Name: "Docs"}
+
+	for app, want := range map[string]string{"only": "app=OnlyOffice", "collabora": "app=Collabora&"} {
+		if link, err := c.OpenInApp(t.Context(), sp, "restore.md", app); err != nil || !strings.Contains(link, want) {
+			t.Errorf("%s opens at %q: %v", app, link, err)
+		}
+	}
+
+	if _, err := c.OpenInApp(t.Context(), sp, "restore.md", "coll"); !errors.Is(err, ErrNotFound) ||
+		!strings.Contains(err.Error(), `"coll" could be Collabora or CollaboraOnline`) {
+		t.Errorf("a start two apps have: %v", err)
+	}
+}
+
 func TestTheTokenNeverPrints(t *testing.T) {
 	c := client(t, "https://cloud.example.com", token)
 	secret := Secret(token)

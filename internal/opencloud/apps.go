@@ -127,6 +127,8 @@ func (c *Client) appNamed(ctx context.Context, name string) (string, error) {
 	switch {
 	case len(starting) == 1:
 		return starting[0], nil
+	case len(starting) > 1:
+		return "", fail(ErrNotFound, "%q could be %s", name, strings.Join(starting, " or "))
 	case len(names) == 0:
 		return "", fail(ErrNotFound, "OpenCloud has no apps to open files with")
 	}
