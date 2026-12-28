@@ -8,7 +8,8 @@ Everything runs through mise (`mise.toml`):
 
 - `mise run build`, `mise run lint`, `mise run test`
 - `mise run test:live`: all tests, the live ones against the demo as alice, with bob as the second user
-- `mise run demo`: the compose demo in the foreground; `demo:tokens` and `demo:reset` beside it
+- `mise run demo`: the compose demo in the foreground; `demo:tokens` and `demo:reset` beside it;
+  `demo:env` and `demo:mcp` split it, to rebuild the server alone
 
 Run golangci-lint through mise (`mise exec -- golangci-lint run ./...`); a system binary may be
 older than the config.
@@ -52,6 +53,8 @@ Then `mise run demo:reset`, `mise run demo` and, beside it, `mise run test:live`
 
 The Go version is in `mise.toml` and in `GO_VERSION` of the `Dockerfile`; they move together. CI
 takes Go and golangci-lint from `mise.toml` too, through the `jdxcode/mise` image of `.woodpecker/`.
+The `go` line of `go.mod` stays out of this: it is the least Go the dependencies need, and `go get`
+and `go mod tidy` raise it with them, so it is never moved by hand.
 
 ## CI and releases
 

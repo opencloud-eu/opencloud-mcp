@@ -85,5 +85,10 @@ func TestLiveSignInWithOIDC(t *testing.T) {
 		t.Errorf("alice's spaces: %s", got)
 	}
 
+	// OpenCloud sets her groups to the token's at sign-in: without Rauthy's she loses Engineering
+	if !strings.Contains(got, "Engineering") {
+		t.Errorf("alice's spaces have no Engineering, which she has through her group: %s", got)
+	}
+
 	s.neverLogged(t, tok.AccessToken, liveSecret)
 }
