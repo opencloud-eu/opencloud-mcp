@@ -100,11 +100,11 @@ func TestTheViewsGetTheResultsOfTheirTools(t *testing.T) {
 		{alice, "update_space", func() map[string]any { return map[string]any{"space": "Marketing", "description": "Campaigns and events"} }},
 		{alice, "add_space_member", func() map[string]any { return map[string]any{"space": "Marketing", "recipient": "bob", "role": "Can view"} }},
 		{alice, "update_space_member", func() map[string]any {
-			return map[string]any{"space": "Marketing", "permission": first("add_space_member", "grants", "id"), "role": "Can edit", "expires": "2027-01-31"}
+			return map[string]any{"space": "Marketing", "permission": first("add_space_member", "changed", ""), "role": "Can edit", "expires": "2027-01-31"}
 		}},
 		{alice, "list_space_members", func() map[string]any { return map[string]any{"space": "Marketing"} }},
 		{alice, "remove_space_member", func() map[string]any {
-			return map[string]any{"space": "Marketing", "permission": first("add_space_member", "grants", "id")}
+			return map[string]any{"space": "Marketing", "permission": first("add_space_member", "changed", "")}
 		}},
 		{alice, "disable_space", func() map[string]any { return map[string]any{"space": "Marketing"} }},
 		{alice, "restore_space", func() map[string]any { return map[string]any{"space": "Marketing"} }},
