@@ -49,8 +49,18 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	}
 
 	cfg, err = configure([]string{"--listen", ":8090"}, env(map[string]string{envURL: "https://cloud.example.com"}), io.Discard)
-	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly {
+	if err != nil || !cfg.perRequest() || cfg.interval != 5*time.Second || cfg.toolsets != nil || cfg.readOnly || cfg.graphSearch {
 		t.Errorf("per request %+v %v", cfg, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envGraph: "true"})
+
+	if cfg, err = configure(nil, e, io.Discard); err != nil || !cfg.graphSearch {
+		t.Errorf("graph search by env %+v %v", cfg, err)
+	}
+
+	if cfg, err = configure([]string{"--graph-search=false"}, e, io.Discard); err != nil || cfg.graphSearch {
+		t.Errorf("no graph search by flag over env %+v %v", cfg, err)
 	}
 
 	e = env(map[string]string{envURL: "https://cloud.example.com", envUser: "alice", envToken: token, envToolsets: "trash", envReadOnly: "true"})
@@ -66,6 +76,13 @@ func TestTheConfigurationComesFromFlagsOverTheEnvironment(t *testing.T) {
 	cfg, err = configure([]string{"--listen", ":8090", "--oidc-exchange-scope", "openid"}, e, io.Discard)
 	if err != nil || cfg.oidc.ExchangeAudience != "web" || cfg.oidc.ExchangeScope != "openid" {
 		t.Errorf("exchange %+v %v", cfg.oidc, err)
+	}
+
+	e = env(map[string]string{envURL: "https://cloud.example.com", envScopes: " openid  profile email groups "})
+
+	cfg, err = configure([]string{"--listen", ":8090"}, e, io.Discard)
+	if err != nil || !slices.Equal(cfg.oidc.Scopes, []string{"openid", "profile", "email", "groups"}) {
+		t.Errorf("scopes %+v %v", cfg.oidc, err)
 	}
 }
 
@@ -164,6 +181,7 @@ func TestAMissingOrClashingSettingIsNamed(t *testing.T) {
 		{[]string{"--watch-interval", "0s"}, with(map[string]string{envUser: "alice", envToken: token}, nil), "longer than zero"},
 		{[]string{"--toolsets", "files,mail"}, with(map[string]string{envUser: "alice", envToken: token}, nil), `there is no toolset "mail"; there are spaces, files,`},
 		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envReadOnly: "mostly"}), `OPENCLOUD_MCP_READ_ONLY is "mostly"`},
+		{nil, with(map[string]string{envUser: "alice", envToken: token}, map[string]string{envGraph: "sometimes"}), `OPENCLOUD_MCP_GRAPH_SEARCH is "sometimes"`},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envUser: "alice", envToken: token}), "OpenID Connect is for HTTP without a configured user"},
 		{[]string{"--listen", ":0"}, with(oidc, map[string]string{envClientSecret: ""}), "needs all of"},
 		{[]string{"--listen", ":0", "--oidc-exchange-audience", "web"}, with(nil, nil), "needs all of"},
@@ -186,6 +204,20 @@ type server struct {
 
 // alice and bob each own a space; alice's holds documents and other files.
 func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
+	t.Helper()
+
+	return startServer(t, cfg, setup, true)
+}
+
+// startWithoutResource is start for a server with OpenID Connect but without a resource.
+func startWithoutResource(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string)) *server {
+	t.Helper()
+
+	return startServer(t, cfg, setup, false)
+}
+
+// startServer is start; with resource, a server with OpenID Connect names its own address as resource.
+func startServer(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloudURL string), resource bool) *server {
 	t.Helper()
 
 	fake := opencloudtest.New("alice", token)
@@ -243,7 +275,7 @@ func start(t *testing.T, cfg config, setup func(fake *opencloudtest.Cloud, cloud
 	}
 
 	url := "http://" + ln.Addr().String()
-	if cfg.oidc.Issuer != "" {
+	if cfg.oidc.Issuer != "" && resource {
 		cfg.oidc.Resource = url + "/mcp"
 	}
 
@@ -395,6 +427,53 @@ func TestOneConfiguredUserIsServedOverStreamableHTTP(t *testing.T) {
 	s.neverLogged(t, token)
 }
 
+func TestOneConfiguredUserIsReachedFromThisMachineOnly(t *testing.T) {
+	s := start(t, config{user: "alice", token: token}, nil)
+	port := s.url[strings.LastIndex(s.url, ":"):]
+
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+	for _, c := range []struct {
+		name    string
+		host    string
+		headers map[string]string
+		status  int
+	}{
+		{"this machine", "", nil, http.StatusOK},
+		// the DNS rebinding protection of the go-sdk's streamable handler
+		{"a foreign host", "evil.example" + port, nil, http.StatusForbidden},
+		// http.CrossOriginProtection in front of it
+		{"another site", "", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/mcp", strings.NewReader(initialize))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+
+		if c.host != "" {
+			req.Host = c.host
+		}
+
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != c.status {
+			t.Errorf("%s: %d, want %d", c.name, resp.StatusCode, c.status)
+		}
+	}
+}
+
 func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
 	iss := issuer(t)
 	s := start(t, oidcConfig(iss), trust(iss))
@@ -435,6 +514,32 @@ func TestARequestWithoutSignInIsToldBothWays(t *testing.T) {
 	if prm.Resource != s.url+"/mcp" || len(prm.AuthorizationServers) != 1 || prm.AuthorizationServers[0] != iss.URL ||
 		strings.Join(prm.ScopesSupported, " ") != "openid profile email" {
 		t.Errorf("metadata %+v", prm)
+	}
+}
+
+// OpenCloud sets a person's groups to the token's at sign-in, so a client must ask for them
+func TestTheMetadataOffersTheConfiguredScopes(t *testing.T) {
+	iss := issuer(t)
+	cfg := oidcConfig(iss)
+	cfg.oidc.Scopes = []string{"openid", "profile", "email", "groups"}
+	s := start(t, cfg, trust(iss))
+
+	meta, err := http.Get(s.url + "/.well-known/oauth-protected-resource")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer meta.Body.Close()
+
+	var prm struct {
+		ScopesSupported []string `json:"scopes_supported"`
+	}
+
+	if err := json.NewDecoder(meta.Body).Decode(&prm); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Join(prm.ScopesSupported, " ") != "openid profile email groups" {
+		t.Errorf("scopes %v", prm.ScopesSupported)
 	}
 }
 
@@ -543,6 +648,63 @@ func TestAnAccessTokenIsExchangedNeverPassedOn(t *testing.T) {
 	}
 
 	s.neverLogged(t, access, foreign, secret)
+}
+
+func TestATokenForTheServersClientIsTakenToo(t *testing.T) {
+	iss := issuer(t)
+	s := start(t, oidcConfig(iss), trust(iss))
+
+	// like Keycloak, which names clients as audiences and ignores the resource a client asks for
+	access := iss.Token("alice", []string{"opencloud-mcp", "account"}, time.Hour)
+	cs := s.must(t, "Bearer "+access, nil)
+
+	if got, isErr := text(t, cs, "read_file", map[string]any{"space": "Alice", "path": "plain.txt"}); isErr || got != "No headings here." {
+		t.Errorf("read with a token for the client: %q", got)
+	}
+
+	if iss.Exchanges.Load() == 0 {
+		t.Error("the access token reached OpenCloud without an exchange")
+	}
+}
+
+func TestWithoutAResourceThereIsNoMetadata(t *testing.T) {
+	iss := issuer(t)
+	s := startWithoutResource(t, oidcConfig(iss), trust(iss))
+
+	resp := s.post(t, "", "server/discover")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no credentials: %d", resp.StatusCode)
+	}
+
+	if got := resp.Header.Values("WWW-Authenticate"); !slices.Contains(got, "Bearer") || slices.ContainsFunc(got, func(c string) bool {
+		return strings.Contains(c, "resource_metadata")
+	}) {
+		t.Errorf("challenges %q", got)
+	}
+
+	if resp := s.post(t, basic("alice", "wrong"), "server/discover"); !slices.Contains(resp.Header.Values("WWW-Authenticate"), "Bearer") {
+		t.Errorf("challenges of a refused basic auth %q", resp.Header.Values("WWW-Authenticate"))
+	}
+
+	meta, err := http.Get(s.url + signin.MetadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = meta.Body.Close()
+	if meta.StatusCode != http.StatusNotFound {
+		t.Errorf("metadata without a resource: %d", meta.StatusCode)
+	}
+
+	// an address names no server here, so only the client id makes a token this server's
+	if resp := s.post(t, "Bearer "+iss.Token("alice", []string{s.url + "/mcp"}, time.Hour), "server/discover"); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a token for an address: %d", resp.StatusCode)
+	}
+
+	cs := s.must(t, "Bearer "+iss.Token("alice", []string{"opencloud-mcp"}, time.Hour), nil)
+	if got, isErr := text(t, cs, "read_file", map[string]any{"space": "Alice", "path": "plain.txt"}); isErr || got != "No headings here." {
+		t.Errorf("read with a token for the client: %q", got)
+	}
 }
 
 func TestTheDocumentsAreResources(t *testing.T) {

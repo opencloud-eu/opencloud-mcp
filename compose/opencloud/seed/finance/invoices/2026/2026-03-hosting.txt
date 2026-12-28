@@ -1,0 +1,8 @@
+Invoice 2026-03-hosting
+From: Example Hosting Ltd
+To: Example Corp
+Date: 2026-03-01
+
+Servers, storage and traffic for 2026-03: 1,840.00 EUR
+VAT 19%: 349.60 EUR
+Total: 2,189.60 EUR

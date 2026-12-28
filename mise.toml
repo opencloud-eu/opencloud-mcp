@@ -1,8 +1,8 @@
 [tools]
-go = "1.27.3"
+go = "1.27.4"
 golangci-lint = "2.15.0"
 # for the MCP bundle only, mise run mcpb
-node = "24.22.1"
+node = "24.22.3"
 "npm:@anthropic-ai/mcpb" = "2.1.2"
 
 [tasks.build]
@@ -23,6 +23,16 @@ go test -race -count=1 ./...
 [tasks.demo]
 description = "the demo at http://localhost in the foreground, Ctrl-C stops it: OpenCloud, Rauthy, Collabora, Tika, this server and LibreChat"
 run = "docker compose up --build"
+
+# LibreChat depends on this server, so demo:env starts it too, only without its log
+[tasks."demo:env"]
+description = "the demo without this server's log in the foreground, Ctrl-C stops it; demo:mcp beside it"
+run = "docker compose up --build --no-attach mcp"
+
+# --no-deps keeps Ctrl-C to this server, the rest of the demo stays up
+[tasks."demo:mcp"]
+description = "this server rebuilt into the running demo, with its log in the foreground"
+run = "docker compose up --build --no-deps mcp"
 
 [tasks."demo:tokens"]
 description = "alice's and bob's app tokens as shell exports"

@@ -8,14 +8,16 @@
 | `--insecure-tls`   | `OPENCLOUD_INSECURE_TLS`           | skip TLS certificate checks of OpenCloud and the provider, local instances only  |
 | `--listen`         | `OPENCLOUD_MCP_LISTEN`             | serve streamable HTTP on this address instead of stdio                           |
 | `--oidc-issuer`    | `OPENCLOUD_MCP_OIDC_ISSUER`        | the OpenID Connect provider people sign in at, exactly as its discovery names it |
-| `--resource`       | `OPENCLOUD_MCP_RESOURCE`           | this server's MCP endpoint as clients reach it, like `https://mcp.example.com/mcp` |
+| `--resource`       | `OPENCLOUD_MCP_RESOURCE`           | this server's MCP endpoint as clients reach it, like `https://mcp.example.com/mcp`; optional, for the protected resource metadata |
 | `--oidc-client-id` | `OPENCLOUD_MCP_OIDC_CLIENT_ID`     | this server's confidential client at the provider, for the token exchange       |
 |                    | `OPENCLOUD_MCP_OIDC_CLIENT_SECRET` | that client's secret; read from the environment only, never a flag               |
+| `--oidc-scopes`    | `OPENCLOUD_MCP_OIDC_SCOPES`        | the scopes an MCP client asks the provider for, `openid profile email` by default; see [Sign-in](sign-in.md#scopes) |
 | `--oidc-exchange-audience` | `OPENCLOUD_MCP_OIDC_EXCHANGE_AUDIENCE` | name OpenCloud in the exchange by this audience instead of its address as the resource, for a provider such as authentik; see [Sign-in](sign-in.md#authentik) |
 | `--oidc-exchange-scope` | `OPENCLOUD_MCP_OIDC_EXCHANGE_SCOPE` | the scope asked for in the exchange, space separated; none by default |
 | `--watch-interval` | `OPENCLOUD_MCP_WATCH_INTERVAL`     | how often an open subscription looks for changes, `5s` by default                |
 | `--toolsets`       | `OPENCLOUD_MCP_TOOLSETS`           | the groups of tools to offer, comma separated, all by default; see [Tools](tools.md) |
 | `--read-only`      | `OPENCLOUD_MCP_READ_ONLY`          | offer only the tools that change nothing                                         |
+| `--graph-search`   | `OPENCLOUD_MCP_GRAPH_SEARCH`       | search by LibreGraph instead of WebDAV, for an OpenCloud that has it, which no release has yet; see [Search](tools.md#search) |
 
 A flag wins over its environment variable. No token or secret is ever logged or printed.
 
@@ -99,8 +101,9 @@ OPENCLOUD_MCP_OIDC_CLIENT_ID=opencloud-mcp OPENCLOUD_MCP_OIDC_CLIENT_SECRET=<cli
 ```
 
 An MCP client that does MCP authorization finds the provider through the 401 and signs the person
-in there. At the provider, the client needs `--resource` among the resources it may ask for, and
-the server's client may exchange tokens for the OpenCloud address.
+in there. Its token must name `--oidc-client-id` or `--resource` as its audience, and the
+server's client may exchange tokens for the OpenCloud address. Without `--resource` the server
+offers no metadata, for clients that already have the person's token from that provider.
 
 Requests from web pages in a browser are refused (cross-origin protection), and so are requests
 to a loopback address under another host name (DNS rebinding).

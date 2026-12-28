@@ -40,6 +40,10 @@ type Options struct {
 	Toolsets []string
 	// ReadOnly leaves out every tool that changes something.
 	ReadOnly bool
+	// GraphSearch searches by LibreGraph instead of the WebDAV REPORT, for an OpenCloud with
+	// LibreGraph's search, which no release has yet; only then does search offer order, paging,
+	// facets and aggregations.
+	GraphSearch bool
 }
 
 // toolsets are the groups of tools by what they work on, and what registers each.
@@ -71,7 +75,7 @@ var Toolsets = func() []string {
 
 // New is the MCP server: of one request over HTTP, or of the one session on stdio.
 func New(opts Options) *mcp.Server {
-	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly}
+	t := &tools{access: opts.Access, interval: opts.Interval, log: opts.Log, readOnly: opts.ReadOnly, graphSearch: opts.GraphSearch}
 	if t.interval <= 0 {
 		t.interval = 5 * time.Second
 	}
@@ -139,6 +143,8 @@ type tools struct {
 	interval time.Duration
 	log      *slog.Logger
 	readOnly bool
+	// graphSearch is Options.GraphSearch.
+	graphSearch bool
 }
 
 // middleware answers resources/list for the request's user, whose documents are not resources
