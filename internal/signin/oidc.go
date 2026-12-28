@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,11 +24,15 @@ import (
 type OIDCConfig struct {
 	// Issuer is the provider, exactly as its discovery document names it.
 	Issuer string
-	// Resource is this server's MCP endpoint as clients reach it, like https://mcp.example.com/mcp;
-	// an access token must name it as its audience.
+	// Resource, when set, is this server's MCP endpoint as clients reach it, like
+	// https://mcp.example.com/mcp. The protected resource metadata names it, so an MCP client can
+	// discover where to sign in, and an access token may name it as its audience. Without it there
+	// is no metadata, and a client must know where to sign in.
 	Resource string
 	// ClientID and ClientSecret are this server's confidential client at the provider, which may
-	// exchange a person's token for one with OpenCloud's audience.
+	// exchange a person's token for one with OpenCloud's audience. An access token may name the
+	// client id as its audience: a provider such as Keycloak names its clients there, and ignores
+	// the resource a client asks for.
 	ClientID     string
 	ClientSecret opencloud.Secret
 	// Scopes are what an MCP client asks the provider for, openid, profile and email when empty;
@@ -54,9 +59,11 @@ type OIDC struct {
 
 // NewOIDC discovers the provider of cfg; ctx carries the HTTP client for its keys later on too.
 func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
-	u, err := url.Parse(cfg.Resource)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Fragment != "" {
-		return nil, fmt.Errorf("the resource %q is not this server's address, like https://mcp.example.com/mcp", cfg.Resource)
+	if cfg.Resource != "" {
+		u, err := url.Parse(cfg.Resource)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Fragment != "" {
+			return nil, fmt.Errorf("the resource %q is not this server's address, like https://mcp.example.com/mcp", cfg.Resource)
+		}
 	}
 
 	if cfg.ClientID == "" || cfg.ClientSecret == "" {
@@ -83,7 +90,7 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 		return nil, fmt.Errorf("the OpenID Connect provider %s names no token endpoint", cfg.Issuer)
 	}
 
-	// the audience is checked against the resource below, not against a client id
+	// the audience is checked below, against this server's client id or the resource
 	verifier := provider.VerifierContext(ctx, &oidc.Config{SkipClientIDCheck: true})
 
 	return &OIDC{cfg: cfg, verifier: verifier, tokenURL: tokenURL}, nil
@@ -92,15 +99,23 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 // MetadataPath is where the protected resource metadata is served, RFC 9728's well-known path.
 const MetadataPath = "/.well-known/oauth-protected-resource"
 
-// MetadataURL is the address of the protected resource metadata.
+// MetadataURL is the address of the protected resource metadata, empty without a resource.
 func (o *OIDC) MetadataURL() string {
+	if o.cfg.Resource == "" {
+		return ""
+	}
+
 	u, _ := url.Parse(o.cfg.Resource) // NewOIDC checked it
 
 	return u.Scheme + "://" + u.Host + MetadataPath
 }
 
-// Metadata is this server as a protected resource (RFC 9728).
+// Metadata is this server as a protected resource (RFC 9728), nil without a resource.
 func (o *OIDC) Metadata() *oauthex.ProtectedResourceMetadata {
+	if o.cfg.Resource == "" {
+		return nil
+	}
+
 	return &oauthex.ProtectedResourceMetadata{
 		Resource:               o.cfg.Resource,
 		AuthorizationServers:   []string{o.cfg.Issuer},
@@ -118,8 +133,12 @@ func (o *OIDC) verify(ctx context.Context, token string) (*auth.TokenInfo, error
 		return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 	}
 
-	if !oauthex.MatchesResource(t.Audience, o.cfg.Resource) {
-		return nil, fmt.Errorf("%w: the token is not issued for %s", auth.ErrInvalidToken, o.cfg.Resource)
+	if !o.forThisServer(t.Audience) {
+		if o.cfg.Resource == "" {
+			return nil, fmt.Errorf("%w: the token does not name %s as its audience", auth.ErrInvalidToken, o.cfg.ClientID)
+		}
+
+		return nil, fmt.Errorf("%w: the token names neither %s nor %s as its audience", auth.ErrInvalidToken, o.cfg.ClientID, o.cfg.Resource)
 	}
 
 	var claims struct {
@@ -140,6 +159,16 @@ func (o *OIDC) verify(ctx context.Context, token string) (*auth.TokenInfo, error
 		UserID:     "oidc:" + t.Issuer + ":" + t.Subject,
 		Extra:      map[string]any{credentialsKey: credentials{user: who, access: opencloud.Secret(token)}},
 	}, nil
+}
+
+// forThisServer reports whether an audience names this server: by its client id, or by the
+// resource when one is set.
+func (o *OIDC) forThisServer(audience []string) bool {
+	if slices.Contains(audience, o.cfg.ClientID) {
+		return true
+	}
+
+	return o.cfg.Resource != "" && oauthex.MatchesResource(audience, o.cfg.Resource)
 }
 
 // accessToken is the token type URN of an OAuth access token (RFC 8693).

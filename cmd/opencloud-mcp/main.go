@@ -49,20 +49,20 @@ const (
 	envInterval     = "OPENCLOUD_MCP_WATCH_INTERVAL"
 	envToolsets     = "OPENCLOUD_MCP_TOOLSETS"
 	envReadOnly     = "OPENCLOUD_MCP_READ_ONLY"
-	envGraph        = "OPENCLOUD_MCP_GRAPH_SEARCH"
+	envNoGraph      = "OPENCLOUD_MCP_NO_GRAPH_SEARCH"
 )
 
 type config struct {
-	cloud       opencloud.Config
-	user        string
-	token       opencloud.Secret
-	listen      string
-	oidc        signin.OIDCConfig
-	interval    time.Duration
-	toolsets    []string
-	readOnly    bool
-	graphSearch bool
-	version     bool
+	cloud    opencloud.Config
+	user     string
+	token    opencloud.Secret
+	listen   string
+	oidc     signin.OIDCConfig
+	interval time.Duration
+	toolsets []string
+	readOnly bool
+	noGraph  bool
+	version  bool
 }
 
 // perRequest says whether each HTTP request signs in on its own, with no user configured.
@@ -109,7 +109,7 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 		return cfg, err
 	}
 
-	graphSearch, err := envBool(getenv, envGraph)
+	noGraph, err := envBool(getenv, envNoGraph)
 	if err != nil {
 		return cfg, err
 	}
@@ -130,16 +130,16 @@ func configure(args []string, getenv func(string) string, out io.Writer) (config
 	fs.BoolVar(&cfg.cloud.InsecureTLS, "insecure-tls", insecure, "skip TLS certificate checks of OpenCloud and the OpenID Connect provider, for a local instance only (env "+envInsecureTLS+")")
 	fs.StringVar(&cfg.listen, "listen", getenv(envListen), "serve streamable HTTP on this address, like 127.0.0.1:8090, instead of stdio (env "+envListen+")")
 	fs.StringVar(&cfg.oidc.Issuer, "oidc-issuer", getenv(envIssuer), "the OpenID Connect provider people sign in at, as its discovery names it (env "+envIssuer+")")
-	fs.StringVar(&cfg.oidc.Resource, "resource", getenv(envResource), "this server's MCP endpoint as clients reach it, like https://mcp.example.com/mcp (env "+envResource+")")
-	fs.StringVar(&cfg.oidc.ClientID, "oidc-client-id", getenv(envClientID), "this server's client at the provider, for the token exchange (env "+envClientID+")")
+	fs.StringVar(&cfg.oidc.Resource, "resource", getenv(envResource), "this server's MCP endpoint as clients reach it, like https://mcp.example.com/mcp; optional, it serves the protected resource metadata for clients that discover where to sign in (env "+envResource+")")
+	fs.StringVar(&cfg.oidc.ClientID, "oidc-client-id", getenv(envClientID), "this server's client at the provider, for the token exchange; a token naming it as its audience is for this server (env "+envClientID+")")
 	fs.StringVar(&cfg.oidc.ExchangeAudience, "oidc-exchange-audience", getenv(envExchangeAud), "name OpenCloud in the token exchange by this audience instead of its address as the resource, for a provider such as authentik (env "+envExchangeAud+")")
 	fs.StringVar(&cfg.oidc.ExchangeScope, "oidc-exchange-scope", getenv(envExchangeScp), "the scope to ask for in the token exchange, space separated, like \"openid profile email\" (env "+envExchangeScp+")")
 	fs.StringVar(&scopes, "oidc-scopes", getenv(envScopes), "the scopes an MCP client asks the provider for, space separated, openid profile email when empty; those of OpenCloud's WEB_OIDC_SCOPE (env "+envScopes+")")
 	fs.DurationVar(&cfg.interval, "watch-interval", interval, "how often an open subscription looks at the spaces for changes (env "+envInterval+")")
 	fs.StringVar(&toolsets, "toolsets", getenv(envToolsets), "the groups of tools to offer, comma separated, all when empty: "+strings.Join(tools.Toolsets, ", ")+" (env "+envToolsets+")")
 	fs.BoolVar(&cfg.readOnly, "read-only", readOnly, "offer only the tools that change nothing (env "+envReadOnly+")")
-	fs.BoolVar(&cfg.graphSearch, "graph-search", graphSearch, "search by LibreGraph instead of WebDAV, with order, paging, facets and aggregations, "+
-		"for an OpenCloud with LibreGraph's search, which no release has yet (env "+envGraph+")")
+	fs.BoolVar(&cfg.noGraph, "no-graph-search", noGraph, "search by WebDAV instead of LibreGraph, for an OpenCloud before 9.3.0, which has no LibreGraph search; "+
+		"search then offers no order, paging, facets or aggregations (env "+envNoGraph+")")
 	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
 	fs.Usage = func() {
 		fmt.Fprintf(out, "Usage: opencloud-mcp [flags]\n\nThe app token is read from %s only, the client secret from %s only.\n\n", envToken, envClientSecret)
@@ -194,8 +194,8 @@ func check(cfg config) error {
 		return fmt.Errorf("on stdio the server works as one user: set --user or %s and %s", envUser, envToken)
 	case oidc && !cfg.perRequest():
 		return errors.New("sign-in with OpenID Connect is for HTTP without a configured user; leave out --user and the app token")
-	case oidc && (cfg.oidc.Issuer == "" || cfg.oidc.Resource == "" || cfg.oidc.ClientID == "" || cfg.oidc.ClientSecret == ""):
-		return fmt.Errorf("sign-in with OpenID Connect needs all of --oidc-issuer, --resource, --oidc-client-id and %s", envClientSecret)
+	case oidc && (cfg.oidc.Issuer == "" || cfg.oidc.ClientID == "" || cfg.oidc.ClientSecret == ""):
+		return fmt.Errorf("sign-in with OpenID Connect needs all of --oidc-issuer, --oidc-client-id and %s", envClientSecret)
 	case cfg.listen != "" && !cfg.perRequest() && !loopback(cfg.listen):
 		return fmt.Errorf("as one user the endpoint takes no sign-in, so it listens on loopback only, not %s: "+
 			"listen on 127.0.0.1, or leave out --user and the app token for sign-in per request", cfg.listen)
@@ -251,7 +251,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 			return err
 		}
 
-		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
+		s := tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
 		if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -298,7 +298,7 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 		}
 
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
+			return tools.New(tools.Options{Access: tools.As(c), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
 		}, opts)
 		// a web page the user visits cannot call the tools from the browser
 		mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(mcpHandler))
@@ -318,11 +318,14 @@ func handler(ctx context.Context, cfg config, cloud *opencloud.Cloud, log *slog.
 		}
 
 		in.OIDC = o
-		mux.Handle(signin.MetadataPath, auth.ProtectedResourceMetadataHandler(o.Metadata()))
+
+		if meta := o.Metadata(); meta != nil {
+			mux.Handle(signin.MetadataPath, auth.ProtectedResourceMetadataHandler(meta))
+		}
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, GraphSearch: cfg.graphSearch})
+		return tools.New(tools.Options{Access: tools.Access(in.Access()), Version: version, Interval: cfg.interval, Log: log, Toolsets: cfg.toolsets, ReadOnly: cfg.readOnly, NoGraphSearch: cfg.noGraph})
 	}, opts)
 	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(signin.Handler(mcpHandler, in)))
 

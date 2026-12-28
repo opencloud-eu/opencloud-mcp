@@ -32,23 +32,6 @@ func connect(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
 	return cs, fake
 }
 
-// connectGraph is connect on a server that searches by LibreGraph.
-func connectGraph(t *testing.T) (*mcp.ClientSession, *opencloudtest.Cloud) {
-	t.Helper()
-
-	_, _, fake := connectBoth(t)
-
-	srv := httptest.NewServer(fake)
-	t.Cleanup(srv.Close)
-
-	cloud, err := opencloud.New(opencloud.Config{URL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return sessionWith(t, cloud, "alice", token, Options{GraphSearch: true}), fake
-}
-
 // connectBoth is a session as alice and one as bob on the fake OpenCloud of connect.
 func connectBoth(t *testing.T) (*mcp.ClientSession, *mcp.ClientSession, *opencloudtest.Cloud) {
 	t.Helper()
@@ -170,6 +153,55 @@ var kinds = map[string]string{
 	"list_activities": "reads", "list_notifications": "reads", "dismiss_notifications": "changes",
 
 	"list_apps": "reads", "open_in_app": "reads", "create_document": "adds",
+}
+
+// the TypeScript SDK of MCP, LibreChat's among others, takes a schema only as an object and drops
+// the whole tool list over a true
+func TestEverySchemaOfAToolIsAnObject(t *testing.T) {
+	cs, _ := connect(t)
+
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var walk func(tool, at string, schema any)
+	walk = func(tool, at string, schema any) {
+		s, ok := schema.(map[string]any)
+		if !ok {
+			t.Errorf("%s: the schema at %s is %v, not an object", tool, at, schema)
+			return
+		}
+
+		props, _ := s["properties"].(map[string]any)
+		for name, sub := range props {
+			walk(tool, at+"."+name, sub)
+		}
+
+		if items, ok := s["items"]; ok {
+			walk(tool, at+"[]", items)
+		}
+	}
+
+	for _, tool := range res.Tools {
+		for at, schema := range map[string]any{"input": tool.InputSchema, "output": tool.OutputSchema} {
+			if schema == nil {
+				continue
+			}
+
+			b, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var v any
+			if err := json.Unmarshal(b, &v); err != nil {
+				t.Fatal(err)
+			}
+
+			walk(tool.Name, at, v)
+		}
+	}
 }
 
 func TestTheToolsSayWhatTheyChange(t *testing.T) {
@@ -297,7 +329,7 @@ func TestAFileIsWrittenAndFound(t *testing.T) {
 }
 
 func TestTheAggregationsAreOutlined(t *testing.T) {
-	cs, _ := connectGraph(t)
+	cs, _ := connect(t)
 
 	out, isErr := call(t, cs, "search", map[string]any{
 		"space": "Docs", "query": "restore",
@@ -319,7 +351,7 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 }
 
 func TestTheHitsAreOrderedByAField(t *testing.T) {
-	cs, _ := connectGraph(t)
+	cs, _ := connect(t)
 
 	names := func(descending bool) []string {
 		out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "type": "file", "limit": 200, "sortBy": "name", "descending": descending})
@@ -353,7 +385,7 @@ func TestTheHitsAreOrderedByAField(t *testing.T) {
 }
 
 func TestAnAggregationAloneIsOverEveryFile(t *testing.T) {
-	cs, fake := connectGraph(t)
+	cs, fake := connect(t)
 
 	out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "aggregations": []map[string]any{{"field": "size", "metric": "sum"}}})
 	if isErr || !strings.Contains(out, "sum of size: ") || !slices.Equal(fake.Searches(), []string{"mediatype:file"}) {
@@ -381,12 +413,12 @@ func TestWithoutGraphSearchTheSearchGoesByWebDAV(t *testing.T) {
 	}
 
 	// on an OpenCloud without the route the Graph search says how to start the server
-	cs := sessionWith(t, cloud, "alice", token, Options{GraphSearch: true})
-	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "without --graph-search") {
+	cs := session(t, cloud, "alice", token)
+	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); !isErr || !strings.Contains(out, "with --no-graph-search") {
 		t.Errorf("graph search on 9.2.0 %q", out)
 	}
 
-	cs = session(t, cloud, "alice", token)
+	cs = sessionWith(t, cloud, "alice", token, Options{NoGraphSearch: true})
 
 	if out, isErr := call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore"}); isErr || out != "restore.md: <mark>restore</mark>\n" {
 		t.Errorf("search %q", out)
