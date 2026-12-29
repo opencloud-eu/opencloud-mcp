@@ -153,8 +153,8 @@ func described(it libregraph.DriveItem, spaces []Space) Item {
 // path below the shared folder; ok is false when the user sees neither.
 func placed(spaces []Space, drive, p, id string) (Space, string, bool) {
 	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == drive }); i >= 0 {
-		// a search answers the shared folder itself with its name as the path in the mountpoint
-		if f := spaces[i].shared; f != nil && id == f.id {
+		// a search answers a space or a shared folder itself with its name as the path in it
+		if top(spaces[i], id) {
 			p = ""
 		}
 
@@ -181,6 +181,18 @@ func placed(spaces []Space, drive, p, id string) (Space, string, bool) {
 	}
 
 	return Space{}, "", false
+}
+
+// top reports whether id is the space itself, named <storage>$<space>!<space>, or the folder a
+// mountpoint shows.
+func top(sp Space, id string) bool {
+	if sp.shared != nil {
+		return id == sp.shared.id
+	}
+
+	_, node, _ := strings.Cut(sp.ID, "$")
+
+	return id == sp.ID+"!"+node
 }
 
 // MakeFolder creates the folder p in the space with the folders above it, by WebDAV MKCOL; a

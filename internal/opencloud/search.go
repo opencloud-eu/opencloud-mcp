@@ -437,6 +437,11 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 		return nil, err
 	}
 
+	// a search below a mountpoint's id finds nothing, so every space's is held to the shared folder
+	if sp != nil && sp.shared != nil {
+		kql = below(*sp.shared, kql)
+	}
+
 	var body bytes.Buffer
 	body.WriteString(`<?xml version="1.0" encoding="utf-8"?><oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 	body.WriteString(`<d:prop><oc:name/><oc:fileid/><d:getcontentlength/><oc:size/><d:resourcetype/><d:getcontenttype/>` +
@@ -449,7 +454,6 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	fmt.Fprintf(&body, `</oc:pattern><oc:limit>%d</oc:limit></oc:search></oc:search-files>`, limit)
 
 	where, at := "every space", c.base+"/dav/spaces/"
-	// a search below a mountpoint's id finds nothing, its hits are among every space's
 	if sp != nil && sp.shared == nil {
 		where, at = "the space "+sp.Name, c.spaceURL(*sp)
 	}
@@ -511,6 +515,13 @@ func link(web, id string) string {
 	return web + "/f/" + url.PathEscape(id)
 }
 
+// below is the query for what is in the shared folder alone, by its path in its owner's space, so
+// that nothing else counts in the limit.
+func below(f sharedFolder, kql string) string {
+	// a KQL string holds no quote, the wildcard ? stands for it
+	return fmt.Sprintf(`rootid:"%s" AND path:"./%s/*" AND (%s)`, f.drive, strings.ReplaceAll(f.path, `"`, "?"), kql)
+}
+
 // davHit is a result of the WebDAV search as a Hit of one of the spaces; a result of none of them is not one.
 func davHit(r response, spaces []Space) (Hit, bool) {
 	var h Hit
@@ -523,7 +534,7 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 		}
 	}
 
-	if h.Path == "" {
+	if h.Space == "" {
 		return h, false
 	}
 
@@ -556,9 +567,9 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 	return h, true
 }
 
-// inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result
-// of any other space is not the space's. OpenCloud names a mountpoint <storage>$<space>!<share>
-// in a href <storage>!<share>.
+// inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>, empty for the
+// space itself; a result of any other space is not the space's. OpenCloud names a mountpoint
+// <storage>$<space>!<share> in a href <storage>!<share>.
 func inSpace(href string, sp Space) (string, bool) {
 	u, err := url.Parse(href)
 	if err != nil {
@@ -585,7 +596,8 @@ func inSpace(href string, sp Space) (string, bool) {
 
 	p, err = Clean(p)
 
-	return p, err == nil && p != ""
+	// an id with a node and no path is an item of the space, not the space
+	return p, err == nil && (p != "" || sp.shared != nil || id == sp.ID)
 }
 
 // storage is a space id without the node it may name, <storage>$<space>.
