@@ -163,7 +163,8 @@ func Check(query string) error {
 }
 
 // Doubts are why a query that found nothing may have missed: a range OpenCloud's parser read as
-// words, or a field the report knows nothing of, which the search answers with nothing.
+// words, a field the query language names otherwise, or one the report knows nothing of, which the
+// search answers with nothing.
 func Doubts(query string) []string {
 	a, err := (ockql.Builder{}).Build(query)
 	if err != nil {
@@ -179,12 +180,24 @@ func Doubts(query string) []string {
 	})
 
 	for _, f := range fields(query) {
-		if !slices.Contains(known(), f) {
+		if name, ok := renamed[f]; ok {
+			out = append(out, fmt.Sprintf("a query names %s differently: use %s", f, name))
+		} else if !slices.Contains(known(), f) {
 			out = append(out, fmt.Sprintf("OpenCloud's parity report proves no field %s, and the search finds nothing for a field it does not know", f))
 		}
 	}
 
 	return out
+}
+
+// renamed are the names of a hit's properties and of Microsoft's KQL, as fields gives them, and the
+// query's own; a mimetype is found by its full type only, a mediatype by its kind too
+var renamed = map[string]string{
+	"filename":             "name",
+	"filetype":             "mediatype",
+	"lastmodifieddatetime": "mtime",
+	"lastmodifiedtime":     "mtime",
+	"mimetype":             "mediatype",
 }
 
 // misread is a field and a comparison the parser could not make a range of

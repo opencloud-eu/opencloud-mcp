@@ -158,11 +158,16 @@ func TestOpenCloudsParserReadsWhatTheFilterBuilds(t *testing.T) {
 
 func TestAQueryThatFindsNothingSaysWhatItMayHaveMissed(t *testing.T) {
 	for q, want := range map[string]string{
-		`size>abc`:          "OpenCloud reads `size>abc` as words, not as a range",
-		`mtime>"soon"`:      "OpenCloud reads `mtime>` as words",
-		`colour:red`:        "proves no field colour",
-		`name:x AND tags:y`: "",
-		`report`:            "",
+		`size>abc`:     "OpenCloud reads `size>abc` as words, not as a range",
+		`mtime>"soon"`: "OpenCloud reads `mtime>` as words",
+		`colour:red`:   "proves no field colour",
+		`lastModifiedDateTime>"2026-01-01T00:00:00Z"`: "names lastmodifieddatetime differently: use mtime",
+		`LastModifiedTime>2026-01-01`:                 "use mtime",
+		`mimeType:pdf`:                                "use mediatype",
+		`filetype:docx`:                               "use mediatype",
+		`filename:report`:                             "use name",
+		`name:x AND tags:y`:                           "",
+		`report`:                                      "",
 	} {
 		got := strings.Join(Doubts(q), "; ")
 		if want == "" && got != "" || !strings.Contains(got, want) {
