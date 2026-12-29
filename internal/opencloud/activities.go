@@ -28,6 +28,10 @@ func (c *Client) Activities(ctx context.Context, sp Space, p string, limit int) 
 	}
 
 	id := sp.ID
+	if f := sp.shared; f != nil {
+		id = f.id
+	}
+
 	if p != "" {
 		it, err := c.item(ctx, sp, p, "")
 		if err != nil {

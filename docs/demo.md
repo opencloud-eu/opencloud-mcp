@@ -33,6 +33,11 @@ Things to ask as alice, each on the seed below:
 - "I need the 2025 archive again, enable it."
 - "Delete the January hosting invoice." alice only views Finance, so OpenCloud refuses.
 
+As bob, on the folder alice shares with him:
+
+- "When does the hotel in Lisbon expect us, and what is the booking reference?"
+- "Add a note to the Lisbon trip that I arrive a day later."
+
 `mise run demo:reset` brings back what these changed.
 
 | Address                     | What        | Sign in                                                |
@@ -94,7 +99,7 @@ spaces; bob is in the group Support, alice and carol in Engineering. The groups 
 OpenCloud sets a person's groups to the `groups` claim at every sign-in by OpenID Connect, so a
 group only the seed knows loses its members, and the server asks for the scope `groups` with
 `OPENCLOUD_MCP_OIDC_SCOPES` ([Sign-in](sign-in.md#scopes)). alice's personal space has
-notes, a to-do list, `trip-lisbon/` shared with bob, `old-draft.md` in the trash, and her
+notes, a to-do list, `trip-lisbon/` with its `bookings/`, which bob may edit, `old-draft.md` in the trash, and her
 favorites `todo.md` and Handbook's `guides/onboarding.md`; bob shares his `support-handover.md`
 with her, which she finds in her notifications. A space that is there already is left
 as it is; `mise run demo:reset` starts the seed over, and is needed for new users and groups, as

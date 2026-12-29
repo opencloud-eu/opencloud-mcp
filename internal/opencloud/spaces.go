@@ -178,18 +178,7 @@ func (c *Client) DeleteSpace(ctx context.Context, sp Space) error {
 
 // info is the drive as a SpaceInfo; sp fills in what the drive leaves out.
 func info(d libregraph.Drive, sp Space) SpaceInfo {
-	root := d.GetRoot()
-	deleted := root.GetDeleted()
-	shared := root.GetRemoteItem()
-	out := SpaceInfo{
-		Space: Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed",
-			// the drive of a received share may be named "<name> (1)", its remote item keeps the name
-			Vault: d.GetLibreGraphContentType() == vaultType || strings.HasPrefix(shared.GetDriveAlias(), "project/") && encrypted(shared.GetName()),
-		},
-		Link: d.GetWebUrl(),
-	}
+	out := SpaceInfo{Space: space(d), Link: d.GetWebUrl()}
 
 	if out.ID == "" {
 		out.Space = sp

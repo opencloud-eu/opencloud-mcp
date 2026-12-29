@@ -95,6 +95,13 @@ func (c *Cloud) trashBin(w http.ResponseWriter, r *http.Request, spaces []*space
 
 	s := spaces[i]
 
+	// a mountpoint has no trash, OpenCloud 9.2.0 answers 500
+	if s.base != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

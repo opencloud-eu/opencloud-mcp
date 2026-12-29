@@ -20,7 +20,6 @@ const (
 	keyMIMEType    = "mimeType"
 	keyDisplayName = "displayName"
 	keyDriveID     = "driveId"
-	keyDriveType   = "driveType"
 	keyError       = "error"
 	keyUser        = "user"
 	keyWebURL      = "webUrl"
@@ -28,6 +27,8 @@ const (
 	keyParent      = "parentReference"
 	keyCode        = "code"
 	keyMessage     = "message"
+	keyETag        = "eTag"
+	keyDriveType   = "driveType"
 )
 
 // the kinds of items a role is for
@@ -200,6 +201,13 @@ func (c *Cloud) permissions(w http.ResponseWriter, r *http.Request, user string,
 	i := slices.IndexFunc(spaces, func(s *space) bool { return s.id == drive })
 	if i < 0 {
 		graphError(w, http.StatusNotFound, "drive not found")
+
+		return true
+	}
+
+	// as OpenCloud 9.2.0 answers a mountpoint's id
+	if spaces[i].base != nil {
+		graphError(w, http.StatusBadRequest, "unsupported space type")
 
 		return true
 	}
@@ -546,69 +554,6 @@ func (c *Cloud) sharing(w http.ResponseWriter, r *http.Request, user string) boo
 	}
 
 	return true
-}
-
-// received is the space of the item the escaped drive path of LibreGraph names by its id, when a
-// share of the item or of a folder above it reaches the user.
-func (c *Cloud) received(user, rest string) []*space {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	s, p, _, ok := located(c.spaces, rest)
-	if !ok || !strings.Contains(rest, "/items/") {
-		return nil
-	}
-
-	for _, g := range c.grants {
-		sid, h, _ := strings.Cut(g.item, "!")
-		if top := unhex(h); sid == s.id && (p == top || strings.HasPrefix(p, top+"/")) && slices.Contains(c.reached(g), user) {
-			return []*space{s}
-		}
-	}
-
-	return nil
-}
-
-// mountpoints are the files and folders shared with the user as LibreGraph lists them among the
-// drives, a name that is taken with a number behind it; the caller holds c.mu.
-func (c *Cloud) mountpoints(user string) []map[string]any {
-	var out []map[string]any
-
-	seen, taken := map[string]bool{}, map[string]int{}
-
-	for _, g := range c.grants {
-		sid, h, _ := strings.Cut(g.item, "!")
-		i := slices.IndexFunc(c.spaces, func(s *space) bool { return s.id == sid })
-
-		if i < 0 || unhex(h) == "/" || seen[g.item] || !g.accepted[user] || !slices.Contains(c.reached(g), user) {
-			continue
-		}
-
-		seen[g.item] = true
-
-		it := c.sharedItem(g)
-		if it == nil {
-			continue
-		}
-
-		remote, _ := it[keyName].(string)
-		name := remote
-
-		if n := taken[remote]; n > 0 {
-			name = fmt.Sprintf("%s (%d)", remote, n)
-		}
-
-		taken[remote]++
-
-		out = append(out, map[string]any{
-			"id": jail + "$" + jail + "!" + g.id, keyName: name, keyDriveType: "mountpoint",
-			"root": map[string]any{"remoteItem": map[string]any{
-				"id": g.item, keyName: remote, "driveAlias": c.spaces[i].kind + "/" + strings.ToLower(c.spaces[i].name),
-			}},
-		})
-	}
-
-	return out
 }
 
 // sharedItem is the item of the grant as LibreGraph writes it, nil when it is gone; the caller

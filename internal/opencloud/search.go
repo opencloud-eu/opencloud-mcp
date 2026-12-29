@@ -327,19 +327,12 @@ func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
 
 	var out Hit
 
-	for _, sp := range spaces {
-		if sp.ID == ref.GetDriveId() {
-			out = Hit{Space: sp.ID, SpaceName: sp.Name}
-
-			break
-		}
-	}
-
-	if out.Space == "" {
+	sp, p, ok := placed(spaces, ref.GetDriveId(), strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/"), r.GetId())
+	if !ok {
 		return out, false
 	}
 
-	out.Path = strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/")
+	out = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 	out.ID = r.GetId()
 	out.Folder = r.Folder != nil
 	out.Size = r.GetSize()
@@ -440,6 +433,11 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 		return nil, err
 	}
 
+	// a search below a mountpoint's id finds nothing, so every space's is held to the shared folder
+	if sp != nil && sp.shared != nil {
+		kql = below(*sp.shared, kql)
+	}
+
 	var body bytes.Buffer
 	body.WriteString(`<?xml version="1.0" encoding="utf-8"?><oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 	body.WriteString(`<d:prop><oc:name/><oc:fileid/><d:getcontentlength/><oc:size/><d:resourcetype/><d:getcontenttype/>` +
@@ -452,7 +450,7 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	fmt.Fprintf(&body, `</oc:pattern><oc:limit>%d</oc:limit></oc:search></oc:search-files>`, limit)
 
 	where, at := "every space", c.base+"/dav/spaces/"
-	if sp != nil {
+	if sp != nil && sp.shared == nil {
 		where, at = "the space "+sp.Name, c.spaceURL(*sp)
 	}
 
@@ -498,19 +496,26 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	return hits, nil
 }
 
+// below is the query for what is in the shared folder alone, by its path in its owner's space, so
+// that nothing else counts in the limit.
+func below(f sharedFolder, kql string) string {
+	// a KQL string holds no quote, the wildcard ? stands for it
+	return fmt.Sprintf(`rootid:"%s" AND path:"./%s/*" AND (%s)`, f.drive, strings.ReplaceAll(f.path, `"`, "?"), kql)
+}
+
 // davHit is a result of the WebDAV search as a Hit of one of the spaces; a result of none of them is not one.
 func davHit(r response, spaces []Space) (Hit, bool) {
 	var h Hit
 
 	for _, sp := range spaces {
-		if p, ok := inSpace(r.Href, sp.ID); ok {
+		if p, ok := inSpace(r.Href, sp); ok {
 			h = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 
 			break
 		}
 	}
 
-	if h.Path == "" {
+	if h.Space == "" {
 		return h, false
 	}
 
@@ -543,9 +548,10 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 	return h, true
 }
 
-// inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result
-// of any other space is not the space's.
-func inSpace(href, spaceID string) (string, bool) {
+// inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>, empty for the
+// space itself; a result of any other space is not the space's. OpenCloud names a mountpoint
+// <storage>$<space>!<share> in a href <storage>!<share>.
+func inSpace(href string, sp Space) (string, bool) {
 	u, err := url.Parse(href)
 	if err != nil {
 		return "", false
@@ -557,13 +563,22 @@ func inSpace(href, spaceID string) (string, bool) {
 	}
 
 	id, p, _ := strings.Cut(rest, "/")
-	if storage(id) != storage(spaceID) {
+
+	if sp.shared != nil {
+		st, _, _ := strings.Cut(sp.ID, "$")
+		_, share, _ := strings.Cut(sp.ID, "!")
+
+		if id != st+"!"+share {
+			return "", false
+		}
+	} else if storage(id) != storage(sp.ID) {
 		return "", false
 	}
 
 	p, err = Clean(p)
 
-	return p, err == nil && p != ""
+	// an id with a node and no path is an item of the space, not the space
+	return p, err == nil && (p != "" || sp.shared != nil || id == sp.ID)
 }
 
 // storage is a space id without the node it may name, <storage>$<space>.

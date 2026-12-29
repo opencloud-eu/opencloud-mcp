@@ -24,6 +24,12 @@ no such space, the file is not in the space, the path leads outside the space (`
 never folded back in), the path is taken and nothing is to be overwritten, or the user may not do
 it there, like a viewer writing.
 
+A folder others share with the user is a space of its own, of the type `mountpoint`, named like the
+folder: the tools take the paths below it, as in any other space. OpenCloud finds no path below a
+mountpoint's id, so the server looks it up below the shared folder in its owner's space, and
+answers with the mountpoint and the path below it. Versions and activities there need a role
+that may see who it is shared with, which "Can edit" is not.
+
 ## Spaces
 
 | Tool                  | Kind    | API   | What it does                                                                       |
@@ -47,8 +53,9 @@ files refuses it and says so; the search across all spaces, the trash across all
 `list_shared_by_me` and the resources leave it out. OpenCloud does not tell a user who is no member
 of the vault that a file or folder shared with them is from one, so the server knows it by the
 shape of its encrypted name and treats it the same; a plain item shared from a project space whose
-name happens to have that shape is refused too. `list_shared_with_me` and the notifications still show
-the encrypted name.
+name happens to have that shape is refused too. `get_item` by id refuses what is in none of the
+spaces the user sees, like a file of a share they have not accepted, as nothing tells whether that is
+from a vault. `list_shared_with_me` and the notifications still show the encrypted name.
 
 ## Files and folders
 
@@ -83,6 +90,9 @@ the encrypted name.
 | `restore_from_trash` | adds    | WebDAV | brings a deleted item back                     |
 | `delete_from_trash`  | changes | WebDAV | deletes one item from the trash for good       |
 | `empty_trash`        | changes | WebDAV | deletes everything in the trash for good       |
+
+A folder shared with the user has no trash of its own: what is deleted there goes to its owner's
+trash, and the trash of all spaces leaves it out.
 
 ## Versions
 
@@ -195,7 +205,8 @@ change on; a client of that revision re-reads.
 `search` is OpenCloud's search service, the same one the web UI's search bar uses. `search`
 and `list_favorites` are LibreGraph's `POST /v1beta1/search/query`, which takes OpenCloud's query
 language, KQL, as it is; one space is a `scope:"<space id>"` term in front of the query, all of
-them is the query alone.
+them is the query alone. A folder others share is such a scope only in an OpenCloud after 9.3.0
+(opencloud-eu/opencloud#4411): 9.3.0 finds nothing in it alone, but does among every space.
 
 That route came with OpenCloud 9.3.0. An earlier one answers it with 404; `search` then says to
 start the server with `--no-graph-search`. With it, `search` and `list_favorites` are the WebDAV

@@ -293,6 +293,16 @@ func (c *Client) permissions(ctx context.Context, sp Space, p string) (string, s
 	}
 
 	drive := c.base + "/graph/v1beta1/drives/" + url.PathEscape(sp.ID)
+
+	if f := sp.shared; f != nil {
+		// OpenCloud answers a mountpoint's id with "unsupported space type", the shared folder's
+		// permissions are under its owner's space
+		drive = c.base + "/graph/v1beta1/drives/" + url.PathEscape(f.drive)
+		if p == "" {
+			return drive + "/items/" + url.PathEscape(f.id), "", nil
+		}
+	}
+
 	if p == "" {
 		return drive + "/root", "", nil
 	}
