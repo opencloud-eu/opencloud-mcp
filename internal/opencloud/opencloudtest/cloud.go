@@ -219,13 +219,13 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Path == "/graph/v1.0/me/drives" {
-		c.drives(w, mine)
+		c.drives(w, mine, user)
 
 		return
 	}
 
 	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/graph/v1.0/drives/"); ok && r.Method == http.MethodGet {
-		c.lookup(w, r, mine, rest)
+		c.lookup(w, r, append(mine, c.received(user, rest)...), rest)
 
 		return
 	}
@@ -491,13 +491,15 @@ func (s *space) etag(p string) int64 {
 	return 1
 }
 
-func (c *Cloud) drives(w http.ResponseWriter, spaces []*space) {
+func (c *Cloud) drives(w http.ResponseWriter, spaces []*space, user string) {
 	c.mu.Lock()
 
 	drives := make([]map[string]any, 0, len(spaces))
 	for _, s := range spaces {
 		drives = append(drives, s.driveJSON())
 	}
+
+	drives = append(drives, c.mountpoints(user)...)
 	c.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{keyValue: drives})
@@ -677,7 +679,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	}
 
 	if p != "/" {
-		it[keyParent] = map[string]any{keyDriveID: s.id, keyPath: path.Dir(p)}
+		it[keyParent] = map[string]any{keyDriveID: s.id, keyDriveType: s.kind, keyPath: path.Dir(p)}
 	}
 
 	if permissions {

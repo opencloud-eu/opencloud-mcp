@@ -25,7 +25,7 @@ func (s *space) driveJSON() map[string]any {
 	}
 
 	d := map[string]any{
-		"id": s.id, keyName: s.name, "driveType": s.kind, "root": root,
+		"id": s.id, keyName: s.name, keyDriveType: s.kind, "root": root,
 		keyWebURL: "https://cloud.example.com/f/" + url.PathEscape(s.id),
 	}
 

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -700,6 +701,111 @@ func TestWhatIsSharedOfAVaultIsLeftOut(t *testing.T) {
 
 	if out, err := c.SharedByMe(t.Context()); err != nil || len(out) != 1 || out[0].SpaceName != "Docs" {
 		t.Errorf("shared by me %+v, %v", out, err)
+	}
+}
+
+func TestWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
+	const (
+		folder = "n37q0p64n20e0pm73ivhp2q0tg"
+		note   = "dbse5bjp50gf1b1io0qc4pfjjc"
+	)
+
+	fake, url := cloud(t)
+	fake.Account("bob", token)
+
+	files := map[string]string{"/" + folder + "/" + folder + "/" + note: "encrypted", "/" + note: "encrypted", "/plans/plan.md": "plain"}
+	for id, kind := range map[string]string{"storage$vault": "project", "storage$bob": "personal"} {
+		if err := fake.SpaceOf("bob", id, id, kind, files); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	instance, err := New(Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob, err := instance.AppToken("bob", token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alice, err := c.Me(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		space, path string
+		want        error
+	}{
+		{"storage$vault", folder, ErrVault},
+		{"storage$vault", folder + "/" + folder, ErrVault},
+		{"storage$vault", note, ErrVault},
+		{"storage$vault", folder + "/" + folder + "/" + note, ErrVault},
+		// a folder with a name of its own is none of a vault, neither is what a personal space holds
+		{"storage$vault", "plans", nil},
+		{"storage$bob", folder, nil},
+	} {
+		sp, err := bob.Space(t.Context(), tc.space)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		it, err := bob.Item(t.Context(), sp, tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := bob.Share(t.Context(), sp, tc.path, []Person{alice.Person}, "Can view", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, tc.want) {
+			t.Errorf("%s of %s by id: %v, want %v", tc.path, tc.space, err, tc.want)
+		}
+	}
+
+	spaces, err := c.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]bool{}
+
+	for _, sp := range spaces {
+		if sp.Type == "mountpoint" {
+			got[sp.Name] = sp.Vault
+		}
+	}
+
+	// the last is of the personal space
+	want := map[string]bool{folder: true, folder + " (1)": true, note: true, note + " (1)": true, "plans": false, folder + " (2)": false}
+	if !maps.Equal(got, want) {
+		t.Errorf("the drives of the shares %v, want %v", got, want)
+	}
+}
+
+func TestTheNamesOfAVaultHaveTheirShape(t *testing.T) {
+	for name, want := range map[string]bool{
+		"dbse5bjp50gf1b1io0qc4pfjjc":                             true,
+		vaultNames.EncodeToString(bytes.Repeat([]byte("a"), 32)): true,
+		"": false, "report.md": false, "n37q0p64": false,
+		// upper case, a letter past v, bits no encoder sets, a hash in hex
+		"DBSE5BJP50GF1B1IO0QC4PFJJC":       false,
+		"zbse5bjp50gf1b1io0qc4pfjjc":       false,
+		"dbse5bjp50gf1b1io0qc4pfjjd":       false,
+		"d41d8cd98f00b204e9800998ecf8427e": false,
+	} {
+		if got := encrypted(name); got != want {
+			t.Errorf("%q: %v, want %v", name, got, want)
+		}
 	}
 }
 

@@ -44,10 +44,11 @@ A vault, a project space OpenCloud's web app encrypts end to end, is listed with
 the tools of this section work on it, except for its readme and image. Its names and contents reach
 the server only encrypted, the key stays in the browser, so every tool that reads or changes its
 files refuses it and says so; the search across all spaces, the trash across all spaces,
-`list_shared_by_me` and the resources leave it out. A file of a vault that someone shares with a
-user who is no member of it is not recognized: OpenCloud does not tell the recipient that the
-space is a vault, so `list_shared_with_me`, `get_item` by id, the notifications and LibreGraph's
-search show its encrypted name.
+`list_shared_by_me` and the resources leave it out. OpenCloud does not tell a user who is no member
+of the vault that a file or folder shared with them is from one, so the server knows it by the
+shape of its encrypted name and treats it the same; a plain item shared from a project space whose
+name happens to have that shape is refused too. `list_shared_with_me` and the notifications still show
+the encrypted name.
 
 ## Files and folders
 
