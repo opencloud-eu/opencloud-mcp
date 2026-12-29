@@ -68,7 +68,7 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	var spaces []opencloud.Space
 
 	if in.Space != "" {
-		sp, err := c.Space(ctx, in.Space)
+		sp, err := files(ctx, c, in.Space)
 		if err != nil {
 			return nil, trash{}, err
 		}
@@ -81,8 +81,9 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	all := []opencloud.Deleted{}
 
 	for _, sp := range spaces {
-		// neither the Shares space nor a folder shared with the user has a trash of its own
-		if in.Space == "" && (sp.Type == "virtual" || sp.Type == "mountpoint") {
+		// neither the Shares space nor a folder shared with the user has a trash of its own, a vault's
+		// trash holds encrypted names
+		if in.Space == "" && (sp.Type == "virtual" || sp.Type == "mountpoint" || sp.Vault) {
 			continue
 		}
 

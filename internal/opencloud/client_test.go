@@ -8,12 +8,14 @@ import (
 	"image"
 	"image/png"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/opencloud-eu/opencloud-mcp/internal/opencloud/opencloudtest"
 )
@@ -670,5 +672,252 @@ func TestTheFileOperations(t *testing.T) {
 
 	if err := c.Delete(t.Context(), docs, "/"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("deleting the top: %v", err)
+	}
+}
+
+func TestAVaultIsKnownAndItsFilesAreKeptOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted own note"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "vault")
+	if err != nil || !sp.Vault || !errors.Is(sp.Readable(), ErrVault) {
+		t.Fatalf("space %+v, %v", sp, err)
+	}
+
+	if docs, err := c.Space(t.Context(), "Docs"); err != nil || docs.Vault || docs.Readable() != nil {
+		t.Errorf("docs %+v, %v", docs, err)
+	}
+
+	res, err := c.Search(t.Context(), nil, Query{KQL: `content:"own note"`, Size: 10})
+	if err != nil || res.Total != 1 || len(res.Hits) != 1 || res.Hits[0].Space != "personal" {
+		t.Errorf("hits %+v, %v", res, err)
+	}
+
+	if _, err := c.Search(t.Context(), &sp, Query{KQL: "name:secret", Size: 10}); !errors.Is(err, ErrVault) {
+		t.Errorf("searching the vault %v", err)
+	}
+
+	if _, err := c.SearchDAV(t.Context(), &sp, "name:secret", 10); !errors.Is(err, ErrVault) {
+		t.Errorf("searching the vault by WebDAV %v", err)
+	}
+
+	it, err := c.Item(t.Context(), sp, "secret.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
+		t.Errorf("by id %v", err)
+	}
+}
+
+func TestTheHitsOfAVaultTakeNoPlaceInTheLimit(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/plan-a.md": "x", "/plan-b.md": "x"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	// the fake walks the spaces in their order, so the vault's hits come first
+	if err := fake.Space("storage$later", "Later", "project", map[string]string{"/plan.md": "x"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	res, err := c.Search(t.Context(), nil, Query{KQL: `name:"*plan*"`, Size: 1})
+	if err != nil || res.Total != 1 || res.More || len(res.Hits) != 1 || res.Hits[0].Space != "storage$later" {
+		t.Errorf("found %+v, %v", res, err)
+	}
+
+	hits, err := c.SearchDAV(t.Context(), nil, `name:"*plan*"`, 1)
+	if err != nil || len(hits) != 1 || hits[0].Space != "storage$later" {
+		t.Errorf("by WebDAV %+v, %v", hits, err)
+	}
+}
+
+func TestWhatIsSharedOfAVaultIsLeftOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	for space, p := range map[string]string{"Vault": "secret.md", "Docs": "restore.md"} {
+		sp, err := c.Space(t.Context(), space)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.CreateLink(t.Context(), sp, p, "view", "Demo-Pass-2026!", "", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := c.SharedByMe(t.Context()); err != nil || len(out) != 1 || out[0].SpaceName != "Docs" {
+		t.Errorf("shared by me %+v, %v", out, err)
+	}
+}
+
+func TestWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
+	const (
+		folder = "n37q0p64n20e0pm73ivhp2q0tg"
+		note   = "dbse5bjp50gf1b1io0qc4pfjjc"
+	)
+
+	fake, url := cloud(t)
+	fake.Account("bob", token)
+
+	files := map[string]string{"/" + folder + "/" + folder + "/" + note: "encrypted", "/" + note: "encrypted", "/plans/plan.md": "plain"}
+	for id, kind := range map[string]string{"storage$vault": "project", "storage$bob": "personal"} {
+		if err := fake.SpaceOf("bob", id, id, kind, files); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	instance, err := New(Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob, err := instance.AppToken("bob", token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alice, err := c.Me(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		space, path string
+		want        error
+	}{
+		{"storage$vault", folder, ErrVault},
+		{"storage$vault", folder + "/" + folder, ErrVault},
+		{"storage$vault", note, ErrVault},
+		{"storage$vault", folder + "/" + folder + "/" + note, ErrVault},
+		// a folder with a name of its own is none of a vault, neither is what a personal space holds
+		{"storage$vault", "plans", nil},
+		{"storage$bob", folder, nil},
+	} {
+		sp, err := bob.Space(t.Context(), tc.space)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		it, err := bob.Item(t.Context(), sp, tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := bob.Share(t.Context(), sp, tc.path, []Person{alice.Person}, "Can view", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, tc.want) {
+			t.Errorf("%s of %s by id: %v, want %v", tc.path, tc.space, err, tc.want)
+		}
+	}
+
+	spaces, err := c.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]bool{}
+
+	for _, sp := range spaces {
+		if sp.Type == "mountpoint" {
+			got[sp.Name] = sp.Vault
+		}
+	}
+
+	// the last is of the personal space
+	want := map[string]bool{folder: true, folder + " (1)": true, note: true, note + " (1)": true, "plans": false, folder + " (2)": false}
+	if !maps.Equal(got, want) {
+		t.Errorf("the drives of the shares %v, want %v", got, want)
+	}
+}
+
+func TestTheNamesOfAVaultHaveTheirShape(t *testing.T) {
+	for name, want := range map[string]bool{
+		"dbse5bjp50gf1b1io0qc4pfjjc":                             true,
+		vaultNames.EncodeToString(bytes.Repeat([]byte("a"), 32)): true,
+		"": false, "report.md": false, "n37q0p64": false,
+		// upper case, a letter past v, bits no encoder sets, a hash in hex
+		"DBSE5BJP50GF1B1IO0QC4PFJJC":       false,
+		"zbse5bjp50gf1b1io0qc4pfjjc":       false,
+		"dbse5bjp50gf1b1io0qc4pfjjd":       false,
+		"d41d8cd98f00b204e9800998ecf8427e": false,
+	} {
+		if got := encrypted(name); got != want {
+			t.Errorf("%q: %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestTheReadmeAndImageOfAVaultAreKeptOut(t *testing.T) {
+	fake, url := cloud(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "Vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secret, name := "secret.md", "Safe"
+
+	if got, err := c.UpdateSpace(t.Context(), sp, SpaceChange{Readme: &secret, Image: &secret}); err != nil || got.Readme != secret || got.Image != secret {
+		t.Fatalf("before it is a vault %+v, %v", got, err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if sp, err = c.Space(t.Context(), "Vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := c.SpaceInfo(t.Context(), sp); err != nil || !got.Vault || got.Readme != "" || got.Image != "" {
+		t.Errorf("its info %+v, %v", got, err)
+	}
+
+	for _, ch := range []SpaceChange{{Readme: &secret}, {Image: &secret}} {
+		if _, err := c.UpdateSpace(t.Context(), sp, ch); !errors.Is(err, ErrVault) {
+			t.Errorf("changing it %v", err)
+		}
+	}
+
+	if got, err := c.UpdateSpace(t.Context(), sp, SpaceChange{Name: &name}); err != nil || got.Name != name || !got.Vault {
+		t.Errorf("renamed %+v, %v", got, err)
 	}
 }

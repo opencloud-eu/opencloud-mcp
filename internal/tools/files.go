@@ -180,7 +180,7 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 		return nil, listing{}, err
 	}
 
-	sp, err := c.Space(ctx, in.Space)
+	sp, err := files(ctx, c, in.Space)
 	if err != nil {
 		return nil, listing{}, err
 	}
@@ -252,7 +252,7 @@ func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note
 		return nil, nil, err
 	}
 
-	sp, err := c.Space(ctx, in.Space)
+	sp, err := files(ctx, c, in.Space)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -283,7 +283,7 @@ func (t *tools) favorite(ctx context.Context, req *mcp.CallToolRequest, in item,
 		return nil, nil, err
 	}
 
-	sp, err := c.Space(ctx, in.Space)
+	sp, err := files(ctx, c, in.Space)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -319,7 +319,7 @@ func (t *tools) getItem(ctx context.Context, req *mcp.CallToolRequest, in locato
 		return nil, opencloud.Item{}, errors.New("name the space and the path, or the id")
 	default:
 		var sp opencloud.Space
-		if sp, err = c.Space(ctx, in.Space); err == nil {
+		if sp, err = files(ctx, c, in.Space); err == nil {
 			it, err = c.Item(ctx, sp, in.Path)
 		}
 	}
@@ -429,7 +429,7 @@ func (t *tools) copyItem(ctx context.Context, req *mcp.CallToolRequest, in trans
 
 	dst := sp
 	if in.ToSpace != "" {
-		if dst, err = c.Space(ctx, in.ToSpace); err != nil {
+		if dst, err = files(ctx, c, in.ToSpace); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -478,14 +478,15 @@ func (t *tools) previewImage(ctx context.Context, req *mcp.CallToolRequest, in p
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: b, MIMEType: kind}}}, nil, nil
 }
 
-// at is the client, the space and the clean path a tool's input names.
+// at is the client, the space and the clean path a tool's input names, the space one whose files
+// the tools can work with.
 func (t *tools) at(ctx context.Context, req *mcp.CallToolRequest, space, p string) (*opencloud.Client, opencloud.Space, string, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
 		return nil, opencloud.Space{}, "", err
 	}
 
-	sp, err := c.Space(ctx, space)
+	sp, err := files(ctx, c, space)
 	if err != nil {
 		return nil, opencloud.Space{}, "", err
 	}
@@ -498,6 +499,31 @@ func (t *tools) at(ctx context.Context, req *mcp.CallToolRequest, space, p strin
 	return c, sp, p, nil
 }
 
+// space is the client and the space a tool's input names, a vault too.
+func (t *tools) space(ctx context.Context, req *mcp.CallToolRequest, ref string) (*opencloud.Client, opencloud.Space, error) {
+	c, err := t.client(ctx, req)
+	if err != nil {
+		return nil, opencloud.Space{}, err
+	}
+
+	sp, err := c.Space(ctx, ref)
+	if err != nil {
+		return nil, opencloud.Space{}, err
+	}
+
+	return c, sp, nil
+}
+
+// files is the space ref names, refused when its files reach this server encrypted.
+func files(ctx context.Context, c *opencloud.Client, ref string) (opencloud.Space, error) {
+	sp, err := c.Space(ctx, ref)
+	if err != nil {
+		return opencloud.Space{}, err
+	}
+
+	return sp, sp.Readable()
+}
+
 // read is a file of the space as text.
 func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p string) (string, error) {
 	c, err := t.client(ctx, req)
@@ -505,7 +531,7 @@ func (t *tools) read(ctx context.Context, req *mcp.CallToolRequest, space, p str
 		return "", err
 	}
 
-	sp, err := c.Space(ctx, space)
+	sp, err := files(ctx, c, space)
 	if err != nil {
 		return "", err
 	}

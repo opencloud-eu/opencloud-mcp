@@ -34,12 +34,13 @@ func (c *Cloud) spacesOf(user string) (mine, bases []*space) {
 	return mine, bases
 }
 
-// mounts are the mountpoints of the user, one for each folder others share with it that it
-// accepted, as OpenCloud lists them among the drives; the caller holds c.mu.
+// mounts are the mountpoints of the user, one for each file or folder others share with it that it
+// accepted, as OpenCloud lists them among the drives, a name that is taken with a number behind it;
+// the caller holds c.mu.
 func (c *Cloud) mounts(user string) []*space {
 	var out []*space
 
-	seen := map[string]bool{}
+	seen, taken := map[string]bool{}, map[string]int{}
 
 	for _, g := range c.grants {
 		if !g.accepted[user] || seen[g.item] {
@@ -56,15 +57,22 @@ func (c *Cloud) mounts(user string) []*space {
 		}
 
 		base := c.spaces[i]
-		if info, err := base.fs.Stat(context.Background(), dir); err != nil || !info.IsDir() {
+		if _, err := base.fs.Stat(context.Background(), dir); err != nil {
 			continue
 		}
+
+		name := path.Base(dir)
+		if n := taken[name]; n > 0 {
+			name = fmt.Sprintf("%s (%d)", name, n)
+		}
+
+		taken[path.Base(dir)]++
 
 		// OpenCloud names a mountpoint <storage>$<space>!<share>, a search's hit in it <storage>!<share>
 		id := "mounts$mounts!" + g.id
 		sub := subFS{base.fs, dir}
 		out = append(out, &space{
-			owner: user, id: id, name: path.Base(dir), kind: "mountpoint", fs: sub, base: base, dir: dir, share: "mounts!" + g.id,
+			owner: user, id: id, name: name, kind: "mountpoint", fs: sub, base: base, dir: dir, share: "mounts!" + g.id,
 			dav: &webdav.Handler{Prefix: "/dav/spaces/" + id, FileSystem: sub, LockSystem: webdav.NewMemLS()},
 		})
 	}
@@ -122,7 +130,8 @@ func (s *space) mountpointJSON() map[string]any {
 	return map[string]any{
 		"id": s.id, keyName: s.name, keyDriveType: s.kind, keyWebURL: "https://cloud.example.com/f/" + s.id,
 		"root": map[string]any{"remoteItem": map[string]any{
-			"id": fileID(s.base.id, s.dir), keyETag: fmt.Sprintf(`"%d"`, s.base.etag(s.dir)), keyPath: s.dir, "driveAlias": "personal/" + s.base.owner,
+			"id": fileID(s.base.id, s.dir), keyETag: fmt.Sprintf(`"%d"`, s.base.etag(s.dir)), keyPath: s.dir,
+			keyName: path.Base(s.dir), "driveAlias": s.base.kind + "/" + strings.ToLower(s.base.name),
 		}},
 	}
 }

@@ -5,7 +5,9 @@ package opencloud
 
 import (
 	"context"
+	"crypto/aes"
 	"crypto/tls"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
@@ -60,6 +62,9 @@ type Space struct {
 	ETag string `json:"etag,omitempty"`
 	// Disabled is a project space its manager disabled, see DisableSpace.
 	Disabled bool `json:"disabled,omitempty"`
+	// Vault is a project space the web app encrypts end to end, or what is shared of one: its
+	// names and contents reach this server encrypted, see Readable.
+	Vault bool `json:"vault,omitempty"`
 	// shared is the folder a mountpoint, a folder others share with the user, shows; nil in any
 	// other space
 	shared *sharedFolder
@@ -77,7 +82,7 @@ func space(d libregraph.Drive) Space {
 	deleted := root.GetDeleted()
 	sp := Space{
 		ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-		Disabled: deleted.GetState() == "trashed",
+		Disabled: deleted.GetState() == "trashed", Vault: d.GetLibreGraphContentType() == vaultType,
 	}
 
 	// a mountpoint's root has no etag, the shared folder's has
@@ -88,9 +93,35 @@ func space(d libregraph.Drive) Space {
 		if sp.ETag == "" {
 			sp.ETag = r.GetETag()
 		}
+
+		// the mountpoint may be named "<name> (1)", its remote item keeps the name
+		sp.Vault = strings.HasPrefix(r.GetDriveAlias(), "project/") && encrypted(r.GetName())
 	}
 
 	return sp
+}
+
+// vaultType is the content type OpenCloud gives a vault's drive.
+const vaultType = "application/vnd.opencloud.vault"
+
+// vaultNames is how the web app writes the encrypted names of a vault, as rclone's crypt does.
+var vaultNames = base32.NewEncoding("0123456789abcdefghijklmnopqrstuv").WithPadding(base32.NoPadding)
+
+// encrypted reports whether name has the shape of a vault's names, whole AES blocks in vaultNames.
+// It is all a share tells of its vault: OpenCloud gives the recipient no content type.
+func encrypted(name string) bool {
+	b, err := vaultNames.DecodeString(name)
+
+	return err == nil && len(b) > 0 && len(b)%aes.BlockSize == 0 && vaultNames.EncodeToString(b) == name
+}
+
+// Readable is nil for a space whose files the tools can work with, an ErrVault for a vault.
+func (s Space) Readable() error {
+	if s.Vault {
+		return fail(ErrVault, "the space %s is a vault, encrypted end to end: only OpenCloud's web app opens it with its password, this server sees its names and contents encrypted", s.Name)
+	}
+
+	return nil
 }
 
 // Entry is a file or folder of a space.

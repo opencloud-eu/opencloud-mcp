@@ -33,6 +33,10 @@ func (s *space) driveJSON() map[string]any {
 		d["description"] = s.description
 	}
 
+	if s.vault {
+		d["@libre.graph.contentType"] = "application/vnd.opencloud.vault"
+	}
+
 	if s.quota > 0 {
 		d["quota"] = map[string]any{"total": s.quota, "used": 0, "remaining": s.quota, "state": "normal"}
 	}
