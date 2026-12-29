@@ -82,7 +82,7 @@ type (
 		Offset       int           `json:"offset,omitempty" jsonschema:"skip this many results first, for the next page"`
 		SortBy       string        `json:"sortBy,omitempty" jsonschema:"order the results by this field, spelled like the property of a hit (not like the query's field): name, size, mimeType, lastModifiedDateTime, or any single-valued property of a facet as facet.property, like photo.takenDateTime, audio.year or image.width; by relevance when left out"`
 		Descending   bool          `json:"descending,omitempty" jsonschema:"the largest or latest first"`
-		Aggregations []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration"`
+		Aggregations []aggregation `json:"aggregations,omitempty" jsonschema:"counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration. At most 16 in one search, nested ones counted, with buckets three levels deep and metrics below them. A field is spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges; audio.duration is milliseconds, size bytes"`
 	}
 
 	// davQuery is the search by WebDAV, for an OpenCloud without LibreGraph's search: the filters and how many.
@@ -91,38 +91,37 @@ type (
 		Limit int `json:"limit,omitempty" jsonschema:"how many results to return, 1 to 200; 20 when left out"`
 	}
 
-	// aggregation, inner and leaf are one aggregation three levels deep, as far as the server nests
-	// them: artist, then album, then the sum of the duration.
+	// grouping is what an aggregation of any level asks for.
+	grouping struct {
+		Field        string `json:"field" jsonschema:"the field to group by or to measure, like audio.artist"`
+		Metric       string `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric)"`
+		Size         int    `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out, and every range of ranges"`
+		SortBy       string `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
+		Descending   bool   `json:"descending,omitempty" jsonschema:"the largest first"`
+		MinimumCount int    `json:"minimumCount,omitempty" jsonschema:"leave out buckets with fewer matches"`
+		Ranges       []span `json:"ranges,omitempty" jsonschema:"buckets by ranges of a number or date field instead of by value, like the months of photo.takenDateTime"`
+	}
+
+	// aggregation, inner and leaf are the three levels of buckets OpenCloud nests, measure the metric
+	// it takes below the last: a type each, for an input schema cannot refer to itself.
 	aggregation struct {
-		Field           string  `json:"field" jsonschema:"the field to group by or to measure, spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges"`
-		Metric          string  `json:"metric,omitempty" jsonschema:"leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes"`
-		Size            int     `json:"size,omitempty" jsonschema:"how many buckets at most; 10 when left out, and every range of ranges"`
-		SortBy          string  `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber; the most frequent first when left out"`
-		Descending      bool    `json:"descending,omitempty" jsonschema:"the largest first"`
-		MinimumCount    int     `json:"minimumCount,omitempty" jsonschema:"leave out buckets with fewer matches"`
-		Ranges          []span  `json:"ranges,omitempty" jsonschema:"buckets by ranges of a number or date field instead of by value, like the months of photo.takenDateTime"`
+		grouping
 		SubAggregations []inner `json:"subAggregations,omitempty" jsonschema:"aggregations within each bucket, like the albums of each artist"`
 	}
 
 	inner struct {
-		Field           string `json:"field"`
-		Metric          string `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets"`
-		Size            int    `json:"size,omitempty"`
-		SortBy          string `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber"`
-		Descending      bool   `json:"descending,omitempty"`
-		MinimumCount    int    `json:"minimumCount,omitempty"`
-		Ranges          []span `json:"ranges,omitempty"`
+		grouping
 		SubAggregations []leaf `json:"subAggregations,omitempty" jsonschema:"aggregations within each bucket, like the sum of the duration of each album"`
 	}
 
 	leaf struct {
-		Field        string `json:"field"`
-		Metric       string `json:"metric,omitempty" jsonschema:"sum, avg, min or max of a number field, instead of buckets"`
-		Size         int    `json:"size,omitempty"`
-		SortBy       string `json:"sortBy,omitempty" jsonschema:"count, keyAsString or keyAsNumber"`
-		Descending   bool   `json:"descending,omitempty"`
-		MinimumCount int    `json:"minimumCount,omitempty"`
-		Ranges       []span `json:"ranges,omitempty"`
+		grouping
+		SubAggregations []measure `json:"subAggregations,omitempty" jsonschema:"metrics within each bucket, buckets nest no deeper"`
+	}
+
+	measure struct {
+		Field  string `json:"field" jsonschema:"the number field to measure"`
+		Metric string `json:"metric" jsonschema:"sum, avg, min or max"`
 	}
 
 	// span is a range, from inclusive to exclusive.
@@ -154,13 +153,9 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in query) 
 		return nil, found{}, err
 	}
 
-	page := opencloud.Query{From: in.Offset, Size: in.Limit}
+	page := opencloud.Query{From: in.Offset, Size: in.Limit, Aggregations: options(in.Aggregations)}
 	if in.SortBy != "" {
 		page.Sort = []opencloud.Sort{{Field: in.SortBy, Descending: in.Descending}}
-	}
-
-	for _, a := range in.Aggregations {
-		page.Aggregations = append(page.Aggregations, a.option())
 	}
 
 	otherwise := 20
@@ -221,26 +216,29 @@ func (in filters) filter() (kql.Filter, error) {
 	return f, nil
 }
 
-func (a aggregation) option() opencloud.Aggregation {
-	o := opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
-	for _, s := range a.SubAggregations {
-		o.Sub = append(o.Sub, s.option())
+// options are the aggregations of one level as OpenCloud's client takes them.
+func options[T interface{ option() opencloud.Aggregation }](in []T) []opencloud.Aggregation {
+	out := make([]opencloud.Aggregation, 0, len(in))
+	for _, a := range in {
+		out = append(out, a.option())
 	}
 
-	return o
+	return out
 }
 
-func (a inner) option() opencloud.Aggregation {
-	o := opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
-	for _, s := range a.SubAggregations {
-		o.Sub = append(o.Sub, s.option())
-	}
+func (a aggregation) option() opencloud.Aggregation { return a.over(options(a.SubAggregations)) }
 
-	return o
+func (a inner) option() opencloud.Aggregation { return a.over(options(a.SubAggregations)) }
+
+func (a leaf) option() opencloud.Aggregation { return a.over(options(a.SubAggregations)) }
+
+func (m measure) option() opencloud.Aggregation {
+	return opencloud.Aggregation{Field: m.Field, Metric: m.Metric}
 }
 
-func (a leaf) option() opencloud.Aggregation {
-	return opencloud.Aggregation{Field: a.Field, Size: buckets(a.Size, a.Ranges, a.Metric), SortBy: a.SortBy, Descending: a.Descending, MinimumCount: a.MinimumCount, Ranges: spans(a.Ranges), Metric: a.Metric}
+// over is the grouping with what is aggregated within its buckets.
+func (g grouping) over(sub []opencloud.Aggregation) opencloud.Aggregation {
+	return opencloud.Aggregation{Field: g.Field, Size: buckets(g.Size, g.Ranges, g.Metric), SortBy: g.SortBy, Descending: g.Descending, MinimumCount: g.MinimumCount, Ranges: spans(g.Ranges), Metric: g.Metric, Sub: sub}
 }
 
 // buckets is how many buckets to ask for: OpenCloud answers all of them when none is named, so

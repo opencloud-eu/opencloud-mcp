@@ -387,10 +387,11 @@ or instead of them (`limit` left out gives none then). An aggregation names a fi
   bounds as numbers or RFC 3339 dates, from inclusive to exclusive, an empty bound open
 - a `metric`: `{"field": "audio.duration", "metric": "sum"}`, also `avg`, `min` and `max`
 
-and may carry `subAggregations` within each bucket, three levels deep: the artists, each with
-their albums, each with the sum of its duration. The answer is an outline in the text and the
-aggregations as they come in the structured content. A field is spelled like the property of a
-hit, not like the query's field: `name`, `size`, `mimeType`, `lastModifiedDateTime`,
+and may carry `subAggregations` within each bucket: the artists, each with their albums, each with
+the sum of its duration. Buckets nest three levels deep, with metrics below the third, and one
+search takes at most 16 aggregations, nested ones counted. The answer is an outline in the text
+and the aggregations as they come in the structured content. A field is spelled like the property
+of a hit, not like the query's field: `name`, `size`, `mimeType`, `lastModifiedDateTime`,
 `@libre.graph.tags`, and any property of a facet as `facet.property`, of `audio`, `photo`, `image`
 and `location`, like `audio.artist` or `photo.cameraModel`; `mediatype`, `mtime` and a property no
 facet has are refused as unknown. A date field, `lastModifiedDateTime` or `photo.takenDateTime`, is

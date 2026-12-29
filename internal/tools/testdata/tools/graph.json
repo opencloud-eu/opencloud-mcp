@@ -6318,7 +6318,7 @@
         "additionalProperties": false,
         "properties": {
           "aggregations": {
-            "description": "counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration",
+            "description": "counts the files per value of a field, over what the query matches or, with no query, over every file; songs per artist is [{field: audio.artist}], no metric; also measures a number field (sum, avg, min, max), buckets by ranges, and nests, like the albums of each artist with the sum of their duration. At most 16 in one search, nested ones counted, with buckets three levels deep and metrics below them. A field is spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges; audio.duration is milliseconds, size bytes",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -6327,11 +6327,11 @@
                   "type": "boolean"
                 },
                 "field": {
-                  "description": "the field to group by or to measure, spelled like the property of a hit (not like the query's field): name, size, mimeType, @libre.graph.tags, or any property of a facet as facet.property, like audio.artist, audio.album, audio.genre, audio.year, photo.cameraModel or image.width; a date field, lastModifiedDateTime or photo.takenDateTime, only with ranges",
+                  "description": "the field to group by or to measure, like audio.artist",
                   "type": "string"
                 },
                 "metric": {
-                  "description": "leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric); audio.duration is milliseconds, size bytes",
+                  "description": "leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric)",
                   "type": "string"
                 },
                 "minimumCount": {
@@ -6373,19 +6373,23 @@
                     "additionalProperties": false,
                     "properties": {
                       "descending": {
+                        "description": "the largest first",
                         "type": "boolean"
                       },
                       "field": {
+                        "description": "the field to group by or to measure, like audio.artist",
                         "type": "string"
                       },
                       "metric": {
-                        "description": "sum, avg, min or max of a number field, instead of buckets",
+                        "description": "leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric)",
                         "type": "string"
                       },
                       "minimumCount": {
+                        "description": "leave out buckets with fewer matches",
                         "type": "integer"
                       },
                       "ranges": {
+                        "description": "buckets by ranges of a number or date field instead of by value, like the months of photo.takenDateTime",
                         "items": {
                           "additionalProperties": false,
                           "properties": {
@@ -6406,10 +6410,11 @@
                         ]
                       },
                       "size": {
+                        "description": "how many buckets at most; 10 when left out, and every range of ranges",
                         "type": "integer"
                       },
                       "sortBy": {
-                        "description": "count, keyAsString or keyAsNumber",
+                        "description": "count, keyAsString or keyAsNumber; the most frequent first when left out",
                         "type": "string"
                       },
                       "subAggregations": {
@@ -6418,19 +6423,23 @@
                           "additionalProperties": false,
                           "properties": {
                             "descending": {
+                              "description": "the largest first",
                               "type": "boolean"
                             },
                             "field": {
+                              "description": "the field to group by or to measure, like audio.artist",
                               "type": "string"
                             },
                             "metric": {
-                              "description": "sum, avg, min or max of a number field, instead of buckets",
+                              "description": "leave out to count the files per value; only sum, avg, min or max, to measure a number field instead of counting (count is not a metric)",
                               "type": "string"
                             },
                             "minimumCount": {
+                              "description": "leave out buckets with fewer matches",
                               "type": "integer"
                             },
                             "ranges": {
+                              "description": "buckets by ranges of a number or date field instead of by value, like the months of photo.takenDateTime",
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -6451,11 +6460,37 @@
                               ]
                             },
                             "size": {
+                              "description": "how many buckets at most; 10 when left out, and every range of ranges",
                               "type": "integer"
                             },
                             "sortBy": {
-                              "description": "count, keyAsString or keyAsNumber",
+                              "description": "count, keyAsString or keyAsNumber; the most frequent first when left out",
                               "type": "string"
+                            },
+                            "subAggregations": {
+                              "description": "metrics within each bucket, buckets nest no deeper",
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "description": "the number field to measure",
+                                    "type": "string"
+                                  },
+                                  "metric": {
+                                    "description": "sum, avg, min or max",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "metric"
+                                ],
+                                "type": "object"
+                              },
+                              "type": [
+                                "null",
+                                "array"
+                              ]
                             }
                           },
                           "required": [
