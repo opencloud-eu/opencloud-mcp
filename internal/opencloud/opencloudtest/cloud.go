@@ -234,7 +234,9 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/graph/v1.0/drives/"); ok && r.Method == http.MethodGet {
-		c.lookup(w, r, mine, reach, rest)
+		// a declined share is no drive, but what is in it is still found by its id
+		declined, of := c.declined(user)
+		c.lookup(w, r, append(mine, declined...), append(reach, of...), rest)
 
 		return
 	}

@@ -23,7 +23,7 @@ func (c *Cloud) spacesOf(user string) (mine, bases []*space) {
 		}
 	}
 
-	mine = append(mine, c.mounts(user)...)
+	mine = append(mine, c.mounts(user, true)...)
 
 	for _, s := range mine {
 		if s.base != nil && !slices.Contains(mine, s.base) && !slices.Contains(bases, s.base) {
@@ -34,16 +34,29 @@ func (c *Cloud) spacesOf(user string) (mine, bases []*space) {
 	return mine, bases
 }
 
+// declined are the mountpoints user would have of the shares it declined, and the spaces they are of.
+func (c *Cloud) declined(user string) (mounts, bases []*space) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	mounts = c.mounts(user, false)
+	for _, m := range mounts {
+		bases = append(bases, m.base)
+	}
+
+	return mounts, bases
+}
+
 // mounts are the mountpoints of the user, one for each file or folder others share with it that it
-// accepted, as OpenCloud lists them among the drives, a name that is taken with a number behind it;
-// the caller holds c.mu.
-func (c *Cloud) mounts(user string) []*space {
+// accepted, as OpenCloud lists them among the drives, a name that is taken with a number behind it,
+// or else those it declined; the caller holds c.mu.
+func (c *Cloud) mounts(user string, accepted bool) []*space {
 	var out []*space
 
 	seen, taken := map[string]bool{}, map[string]int{}
 
 	for _, g := range c.grants {
-		if !g.accepted[user] || seen[g.item] {
+		if g.accepted[user] != accepted || seen[g.item] || !slices.Contains(c.reached(g), user) {
 			continue
 		}
 

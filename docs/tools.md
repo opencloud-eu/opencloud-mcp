@@ -54,8 +54,9 @@ files refuses it and says so; the search across all spaces, the trash across all
 `list_shared_by_me` and the resources leave it out. OpenCloud does not tell a user who is no member
 of the vault that a file or folder shared with them is from one, so the server knows it by the
 shape of its encrypted name and treats it the same; a plain item shared from a project space whose
-name happens to have that shape is refused too. `list_shared_with_me` and the notifications still show
-the encrypted name.
+name happens to have that shape is refused too. `get_item` by id refuses what is in none of the
+spaces the user sees, like a file of a share they have not accepted, as nothing tells whether that is
+from a vault. `list_shared_with_me` and the notifications still show the encrypted name.
 
 ## Files and folders
 

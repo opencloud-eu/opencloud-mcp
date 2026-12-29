@@ -924,6 +924,11 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		}
 	}
 
+	// OpenCloud still answers the file by its id, only no space of the recipient holds it
+	if it, err := other.ItemByID(t.Context(), withThem[i].ItemID); !errors.Is(err, ErrDenied) {
+		t.Errorf("the declined file by its id %+v %v", it, err)
+	}
+
 	for range 2 {
 		if r, err := other.Accept(t.Context(), withThem[i].ID); err != nil || !r.Accepted {
 			t.Fatalf("accepting %+v %v", r, err)
@@ -966,6 +971,10 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 
 	if again, err := other.SharedWithMe(t.Context()); err != nil || !slices.ContainsFunc(again, func(r Received) bool { return r.Name == name && r.Hidden && r.Accepted }) {
 		t.Errorf("hidden %+v %v", again, err)
+	}
+
+	if it, err := other.ItemByID(t.Context(), withThem[i].ItemID); err != nil || it.SpaceName != name {
+		t.Errorf("the hidden file by its id %+v %v", it, err)
 	}
 
 	for _, g := range []string{shared[0].ID, link.ID} {
@@ -1797,10 +1806,6 @@ func TestLiveWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := other.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
-			t.Errorf("%s by id: %v", p, err)
-		}
-
 		withThem, err := other.SharedWithMe(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -1815,6 +1820,10 @@ func TestLiveWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
 			if _, err := other.Accept(t.Context(), withThem[i].ID); err != nil {
 				t.Fatal(err)
 			}
+		}
+
+		if _, err := other.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
+			t.Errorf("%s by id: %v", p, err)
 		}
 	}
 
