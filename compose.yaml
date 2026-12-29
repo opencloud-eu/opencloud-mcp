@@ -190,6 +190,8 @@ services:
         # one container, so its scheduler needs no shared store
         SCHEDULES_SINGLE_PROCESS: "true"
         METRICS_SECRET: local-compose-librechat-metrics-secret
+        # the MCP Apps sandbox at sandbox.localhost is framed by the chat only
+        MCP_SANDBOX_FRAME_ANCESTORS: http://localhost
       # the config's inputs once more: compose recreates chat for a changed environment, not for a
       # changed config; own names, LibreChat reads OPENAI_API_KEY itself
       DEMO_API_BASE_URL: ${OPENAI_API_BASE_URL:-}
@@ -241,11 +243,29 @@ configs:
       mcpSettings:
         # both are private addresses, which LibreChat refuses by default
         allowedAddresses: ['mcp.localhost:80', 'id.localhost:80']
+        apps: true
+      # LibreChat runs MCP Apps only from an origin other than the chat's
+      mcpAppSandbox:
+        url: http://sandbox.localhost/api/mcp/sandbox
+        # LibreChat keeps 3 views open by default and asks to close one for the next; 32 is the
+        # most it takes
+        maxActiveViews: 32
       mcpServers:
         opencloud:
           type: streamable-http
           url: http://mcp.localhost/mcp
           requiresOAuth: true
+          # LibreChat fetches no instructions from a server behind OAuth, so this is the text of
+          # instructions in internal/tools/tools.go with search on; a test holds them equal
+          serverInstructions: >-
+            If your client shows MCP Apps, a tool whose description says so shows its result to the
+            user in a view, so the user sees every item already: answer in a sentence or two on what
+            stands out instead of listing the items again, and keep the result for what follows.
+            Every call opens a view of its own, so answer a request with one such call where one
+            does it. A document read into a view is there for the user to read: answer what was
+            asked of it instead of repeating its text. For every file of a space, or of a folder and
+            below, call search once with the space, the folder and type file instead of walking
+            list_folder folder by folder.
       modelSpecs:
         addedEndpoints: [custom]
         list:

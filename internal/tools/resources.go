@@ -233,6 +233,12 @@ func (t *tools) listResources(ctx context.Context, req *mcp.ListResourcesRequest
 	res := &mcp.ListResourcesResult{Resources: []*mcp.Resource{}}
 	if from == 0 {
 		res.Resources = append(res.Resources, language)
+
+		if showsViews(req.ClientCapabilities()) {
+			for _, v := range t.served {
+				res.Resources = append(res.Resources, viewOf(v, c.Web(spaces)))
+			}
+		}
 	}
 
 	for i := from; i < len(spaces); i++ {

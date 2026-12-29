@@ -1,0 +1,12 @@
+{
+  "structuredContent": {
+    "deleted": [],
+    "space": {
+      "etag": "\"25\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}

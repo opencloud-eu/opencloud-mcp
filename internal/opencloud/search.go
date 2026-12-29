@@ -41,6 +41,8 @@ type Hit struct {
 	Photo    *libregraph.Photo          `json:"photo,omitempty"`
 	Image    *libregraph.Image          `json:"image,omitempty"`
 	Location *libregraph.GeoCoordinates `json:"location,omitempty"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 }
 
 // Query is what a search asks for: the KQL, a page of the hits, their order and aggregations.
@@ -189,9 +191,11 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	out.More = container.GetMoreResultsAvailable()
 	out.Aggregations = facets(container.Aggregations)
 	out.Hits = make([]Hit, 0, len(container.Hits))
+	web := c.Web(spaces)
 
 	for _, h := range container.Hits {
 		if hit, ok := hit(h, spaces); ok {
+			hit.Link = link(web, hit.ID)
 			out.Hits = append(out.Hits, hit)
 		}
 	}
@@ -485,15 +489,30 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	}
 
 	hits := make([]Hit, 0, len(ms.Responses))
+	web := c.Web(spaces)
 
 	for _, r := range ms.Responses {
 		h, ok := davHit(r, spaces)
-		if ok {
-			hits = append(hits, h)
+		if !ok {
+			continue
 		}
+
+		h.Link = link(web, h.ID)
+		hits = append(hits, h)
 	}
 
 	return hits, nil
+}
+
+// link opens the item of the id in the web UI at web, none without an id. The search gives no web
+// URL; OpenCloud's LibreGraph makes it of the id the same way, the id's ! escaped, which JoinPath
+// would leave.
+func link(web, id string) string {
+	if id == "" {
+		return ""
+	}
+
+	return web + "/f/" + url.PathEscape(id)
 }
 
 // below is the query for what is in the shared folder alone, by its path in its owner's space, so

@@ -1,0 +1,15 @@
+{
+  "structuredContent": {
+    "shares": [
+      {
+        "accepted": true,
+        "by": "Alice Example",
+        "id": "shares-jail!share-13",
+        "itemId": "storage$docs!2f6775696465732f696e7374616c6c2e6d64",
+        "name": "install.md",
+        "role": "Can view"
+      }
+    ]
+  },
+  "view": "browser"
+}

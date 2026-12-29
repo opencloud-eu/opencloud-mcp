@@ -1,0 +1,46 @@
+{
+  "structuredContent": {
+    "changed": [
+      "share-2"
+    ],
+    "folder": true,
+    "grants": [
+      {
+        "id": "share-2",
+        "role": "Can view",
+        "roleId": "view-space",
+        "to": {
+          "id": "user-bob",
+          "kind": "user",
+          "name": "Bob Example"
+        }
+      }
+    ],
+    "link": "https://cloud.example.com/f/storage$space-1%212f",
+    "roles": [
+      {
+        "description": "Can view a root",
+        "id": "view-space",
+        "name": "Can view"
+      },
+      {
+        "description": "Can edit a root",
+        "id": "edit-space",
+        "name": "Can edit"
+      },
+      {
+        "description": "Can manage a root",
+        "id": "manage-space",
+        "name": "Can manage"
+      }
+    ],
+    "space": {
+      "description": "Campaigns and events",
+      "etag": "\"1\"",
+      "id": "storage$space-1",
+      "name": "Marketing",
+      "type": "project"
+    }
+  },
+  "view": "shares"
+}

@@ -1,0 +1,18 @@
+{
+  "structuredContent": {
+    "apps": [
+      {
+        "creates": [
+          "odt"
+        ],
+        "description": "Open office documents with Collabora",
+        "name": "CollaboraOnline",
+        "types": [
+          "odt",
+          "docx"
+        ]
+      }
+    ]
+  },
+  "view": "browser"
+}

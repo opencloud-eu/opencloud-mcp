@@ -13,26 +13,31 @@ import (
 )
 
 func (t *tools) activityTools(s *mcp.Server) {
+	t.addHistory(s)
+
 	add(t, s, &mcp.Tool{
 		Name:  "list_activities",
 		Title: "List the activities",
 		Description: "List what happened to a file, a folder or a whole space: who created, changed, moved, shared or " +
-			"deleted what, and when.",
+			"deleted what, and when." + inView,
 		Annotations: readOnly("List the activities"),
+		Meta:        withView(historyView),
 	}, t.listActivities)
 
 	add(t, s, &mcp.Tool{
 		Name:        "list_notifications",
 		Title:       "List the notifications",
-		Description: "List the user's notifications, newest first, like a share they received or a space they were added to, each with its id.",
+		Description: "List the user's notifications, newest first, like a share they received or a space they were added to, each with its id." + inView,
 		Annotations: readOnly("List the notifications"),
+		Meta:        withView(historyView),
 	}, t.listNotifications)
 
 	add(t, s, &mcp.Tool{
 		Name:        "dismiss_notifications",
 		Title:       "Dismiss notifications",
-		Description: "Dismiss notifications of the user by their ids.",
+		Description: "Dismiss notifications of the user by their ids." + inView,
 		Annotations: idempotent(changes("Dismiss notifications")),
+		Meta:        withView(historyView),
 	}, t.dismissNotifications)
 }
 
@@ -50,6 +55,8 @@ type (
 
 type (
 	activities struct {
+		Space      opencloud.Space      `json:"space"`
+		Path       string               `json:"path"`
 		Activities []opencloud.Activity `json:"activities"`
 	}
 
@@ -84,7 +91,7 @@ func (t *tools) listActivities(ctx context.Context, req *mcp.CallToolRequest, in
 		fmt.Fprintf(&b, "Nothing happened to %s yet.", where(sp, p))
 	}
 
-	return text(b.String()), activities{Activities: all}, nil
+	return text(b.String()), activities{Space: sp, Path: p, Activities: all}, nil
 }
 
 func (t *tools) listNotifications(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, notifications, error) {
@@ -111,15 +118,26 @@ func (t *tools) listNotifications(ctx context.Context, req *mcp.CallToolRequest,
 	return text(b.String()), notifications{Notifications: all}, nil
 }
 
-func (t *tools) dismissNotifications(ctx context.Context, req *mcp.CallToolRequest, in dismissal) (*mcp.CallToolResult, any, error) {
+func (t *tools) dismissNotifications(ctx context.Context, req *mcp.CallToolRequest, in dismissal) (*mcp.CallToolResult, notifications, error) {
 	c, err := t.client(ctx, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, notifications{}, err
 	}
 
 	if err := c.Dismiss(ctx, in.IDs); err != nil {
-		return nil, nil, err
+		return nil, notifications{}, err
 	}
 
-	return text(fmt.Sprintf("Dismissed %d notifications.", len(in.IDs))), nil, nil
+	left, err := c.Notifications(ctx)
+	if err != nil {
+		// they are dismissed, failing the call would tell the model otherwise; the view shows none
+		t.log.WarnContext(ctx, "reading the notifications after a dismissal", "err", err)
+	}
+
+	// an empty list, not none, keeps the view on the notifications page
+	if left == nil {
+		left = []opencloud.Notification{}
+	}
+
+	return text(fmt.Sprintf("Dismissed %d notifications.", len(in.IDs))), notifications{Notifications: left}, nil
 }

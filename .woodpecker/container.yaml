@@ -35,6 +35,17 @@ when:
   - event: tag
 
 steps:
+  # the binary embeds the views, which are built, not checked in; the steps share the workspace
+  - name: ui
+    image: docker.io/jdxcode/mise:2026.10.25-debian
+    environment:
+      <<: *proxy
+      MISE_TRUSTED_CONFIG_PATHS: ${CI_WORKSPACE}
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
+    commands:
+      - mise install go node
+      - mise run ui
+
   - name: dryrun
     image: *buildx_image
     settings:

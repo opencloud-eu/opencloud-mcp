@@ -36,6 +36,8 @@ type Outgoing struct {
 	ID        string  `json:"id"`
 	Folder    bool    `json:"folder,omitempty"`
 	Grants    []Grant `json:"grants"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 }
 
 // SharedWithMe are the files and folders others share with the user, by LibreGraph's GET
@@ -103,7 +105,7 @@ func (c *Client) SharedByMe(ctx context.Context) ([]Outgoing, error) {
 
 	for _, it := range page.Value {
 		parent := it.GetParentReference()
-		o := Outgoing{Space: storage(parent.GetDriveId()), ID: it.GetId(), Folder: it.Folder != nil, Grants: make([]Grant, 0, len(it.Permissions))}
+		o := Outgoing{Space: storage(parent.GetDriveId()), ID: it.GetId(), Folder: it.Folder != nil, Link: it.GetWebUrl(), Grants: make([]Grant, 0, len(it.Permissions))}
 
 		if parent.Path != nil {
 			o.Path = strings.TrimPrefix(path.Join(parent.GetPath(), it.GetName()), "/")

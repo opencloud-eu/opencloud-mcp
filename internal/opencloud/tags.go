@@ -8,7 +8,8 @@ import (
 )
 
 // Tags are the tags in use on what the user sees, by LibreGraph's GET
-// /v1.0/extensions/org.libregraph/tags.
+// /v1.0/extensions/org.libregraph/tags. OpenCloud gathers them from its search index, so a tag just
+// set comes a moment later.
 func (c *Client) Tags(ctx context.Context) ([]string, error) {
 	var page struct {
 		Value []string `json:"value"`
@@ -16,6 +17,11 @@ func (c *Client) Tags(ctx context.Context) ([]string, error) {
 
 	if _, err := c.graphDo(ctx, http.MethodGet, c.tagsURL(), nil, &page); err != nil {
 		return nil, graphFail("the tags", err)
+	}
+
+	// OpenCloud answers no tags without a value; a list, never nil, as a view tells its page by it
+	if page.Value == nil {
+		return []string{}, nil
 	}
 
 	slices.Sort(page.Value)

@@ -1,0 +1,17 @@
+{
+  "structuredContent": {
+    "description": "Campaigns",
+    "etag": "\"1\"",
+    "id": "storage$space-1",
+    "link": "https://cloud.example.com/f/storage$space-1",
+    "name": "Marketing",
+    "quota": {
+      "remaining": 1073741824,
+      "state": "normal",
+      "total": 1073741824,
+      "used": 0
+    },
+    "type": "project"
+  },
+  "view": "browser"
+}

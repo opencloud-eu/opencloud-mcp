@@ -1,0 +1,16 @@
+{
+  "structuredContent": {
+    "current": "second",
+    "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f696e7374616c6c2e6d64",
+    "path": "guides/install.md",
+    "space": {
+      "etag": "\"18\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    },
+    "text": "first",
+    "version": "storage$docs!2f6775696465732f696e7374616c6c2e6d64.REV.6"
+  },
+  "view": "history"
+}

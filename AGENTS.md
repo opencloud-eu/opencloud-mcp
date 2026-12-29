@@ -35,6 +35,10 @@ older than the config.
   handled in the client, with a one-line comment saying what OpenCloud answers.
 - A new tool goes into the `kinds` map of `internal/tools/tools_test.go` and the tables of
   `docs/tools.md`; its annotations (`readOnly`, `adds`, `changes`) decide `--read-only`.
+- A change of a tool's name, description or schema needs `go test ./internal/tools -run
+  TestTheClientsOnTheTypeScriptSDKGetTheToolList -update`: `src/tools.test.js` parses the tool
+  lists of `testdata/tools` with both TypeScript SDKs of MCP, which refuse what the Go SDK takes
+  (a schema `true`, from a field of `any` without a description, drops every tool in LibreChat).
 - goconst makes a string used three times a constant; gocyclo stops at 35.
 - App tokens are words with spaces: quote them in the shell.
 
@@ -66,3 +70,38 @@ the next-release PR of ready-release-go up to date on main, and on its tag puts 
 same tag `container` pushes the image to Docker Hub and Quay. A tag runs nothing else: everything
 reaches main through a tested PR. The PR title and its `Type:*` label are the changelog entry
 (`release-config.ts`).
+
+## Views (MCP Apps)
+
+- A view is a React component `internal/tools/ui/src/views/<name>.jsx`. All views share
+  `index.html` and `main.jsx` in `src`; `mise run ui` builds each with Vite and
+  vite-plugin-singlefile into `ui/dist/<name>.html`, which `go:embed` takes. The build is
+  gitignored, so every Go task depends on `ui`.
+- `src/shared` holds what views share and is no view: `useView` (host, result, theme, font),
+  `useCall` (a tool call, failed or not run), `ViewHeader` (title, actions, back and refresh in one
+  place), `ViewFrame` (waiting and error), `Nothing` (an empty list), `Text` (a document, markdown or not),
+  `space.js`, `Quota` and `SpaceImage` (a space's kind, quota and picture). A view fetches nothing,
+  so a space's own image shows nothing there.
+- LibreChat asks before every tool a view calls, not before a resource it reads: what a view only
+  reads goes through `readServerResource` where a resource has it, like Read of a document.
+- What lists spaces, folders or files goes into the one view `browser`, its pages in
+  `src/browser`: LibreChat shows one view at a time, so a second view of the same kind would make
+  the model open several. A new tool of that kind adds a page and its shape to `pageOf` in
+  `views/browser.jsx`; a view of its own is for what reads differently, like people or a timeline.
+- The components are shadcn/ui on Base UI (`components.json`, style base-nova) in
+  `src/components/ui`, copied in and ours to change: `npx shadcn add <name>` adds one. A component
+  comes with the first view that needs it. `@` is `src`, in `vite.config.js` and `jsconfig.json`.
+- A word a view shows goes through `t` of react-i18next, into `src/locales/en.json` and `de.json`
+  both; `src/shared/i18n.js` follows the host's locale, and a new language is a file and a line there.
+- `main.css` maps OpenCloud's color roles onto shadcn's variables (`--primary`, `--muted`, ...);
+  the roles shadcn has no name for are Tailwind colors of their own (`bg-error-container`).
+- The colors are OpenCloud's light and dark roles: `vite.config.js` reads them from the
+  `theme.json` of the release go.mod pins, and `useView` sets them as `--oc-role-*` from the host's
+  theme.
+- The image takes the build from the context: `mise run image`, not a bare `docker build`.
+- Each view's default export is the host shell, `<Name>View` the rendering the tests use. A tool
+  that gets a view needs a step in `internal/tools/shapes_test.go` (it fails without one), then
+  `-update`; a browser tool also goes into `pages` of `src/views.test.jsx`.
+- `--views` and a client without MCP Apps take a tool's view away through `withoutView`: it drops
+  `_meta.ui` and cuts `inView` or `textInView` off the end of the description, so a tool's
+  description says its view last, with one of the two.

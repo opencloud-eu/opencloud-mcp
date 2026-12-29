@@ -95,8 +95,8 @@ func (c *Cloud) trashBin(w http.ResponseWriter, r *http.Request, spaces []*space
 
 	s := spaces[i]
 
-	// a mountpoint has no trash, OpenCloud 9.2.0 answers 500
-	if s.base != nil {
+	// OpenCloud answers the trash of the Shares space or of a share received with an empty 500
+	if s.kind == "virtual" || s.kind == "mountpoint" {
 		w.WriteHeader(http.StatusInternalServerError)
 
 		return

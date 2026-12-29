@@ -1,0 +1,53 @@
+{
+  "structuredContent": {
+    "changed": [
+      "share-13",
+      "share-15"
+    ],
+    "grants": [
+      {
+        "expires": "2026-01-15T09:30:00Z",
+        "id": "share-13",
+        "role": "Can edit",
+        "roleId": "edit-file",
+        "to": {
+          "id": "user-bob",
+          "kind": "user",
+          "name": "Bob Example"
+        }
+      },
+      {
+        "expires": "2026-01-15T09:30:00Z",
+        "id": "share-15",
+        "role": "Can edit",
+        "roleId": "edit-file",
+        "to": {
+          "id": "group-Support",
+          "kind": "group",
+          "name": "Support"
+        }
+      }
+    ],
+    "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f696e7374616c6c2e6d64",
+    "path": "guides/install.md",
+    "roles": [
+      {
+        "description": "Can view a file or folder",
+        "id": "view",
+        "name": "Can view"
+      },
+      {
+        "description": "Can edit a file",
+        "id": "edit-file",
+        "name": "Can edit"
+      }
+    ],
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "shares"
+}

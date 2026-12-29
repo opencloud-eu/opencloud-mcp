@@ -27,7 +27,8 @@ does not.
 ### Scopes
 
 An MCP client asks the provider for the scopes the metadata names, and the exchanged token keeps
-them, so they must bring every claim OpenCloud reads: the same as OpenCloud's `WEB_OIDC_SCOPE`,
+them unless `--oidc-exchange-scope` asks for others ([authentik](#authentik)), so they must bring
+every claim OpenCloud reads: the same as OpenCloud's `WEB_OIDC_SCOPE`,
 `openid profile email` by default. With `PROXY_AUTOPROVISION_ACCOUNTS` OpenCloud sets a person's
 groups to the token's `groups` claim at every sign-in (`PROXY_AUTOPROVISION_CLAIM_GROUPS`), so a
 token without it takes them out of every group; there `--oidc-scopes` needs the scope that brings

@@ -1,0 +1,11 @@
+{
+  "structuredContent": {
+    "id": "user-alice",
+    "kind": "user",
+    "language": "en",
+    "login": "alice",
+    "mail": "alice@example.com",
+    "name": "Alice Example"
+  },
+  "view": "shares"
+}

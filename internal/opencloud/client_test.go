@@ -253,6 +253,35 @@ func TestTheWebDAVSearchFindsInOneSpaceOrAll(t *testing.T) {
 	}
 }
 
+func TestAHitLinksToTheWebAddressOfItsSpace(t *testing.T) {
+	// the fake's web address is https://cloud.example.com, its own a loopback one
+	_, url := cloud(t)
+	c := client(t, url, token)
+
+	sp, err := c.Space(t.Context(), "Docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, in := range []*Space{nil, &sp} {
+		found, err := c.Search(t.Context(), in, Query{KQL: `(name:"*restore*" OR content:"restore")`, Size: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		dav, err := c.SearchDAV(t.Context(), in, `(name:"*restore*" OR content:"restore")`, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, hits := range [][]Hit{found.Hits, dav} {
+			if len(hits) != 1 || !strings.HasPrefix(hits[0].Link, "https://cloud.example.com/f/") {
+				t.Errorf("in %v: %+v", in, hits)
+			}
+		}
+	}
+}
+
 func TestAnOpenCloudWithoutGraphSearchIsSaid(t *testing.T) {
 	fake, url := cloud(t)
 	fake.NoGraphSearch.Store(true)
@@ -529,6 +558,53 @@ func TestNoRequestLeavesTheConfiguredOpenCloud(t *testing.T) {
 	}
 }
 
+func TestNoAppsAndNoTagsAreEmptyLists(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := client(t, srv.URL, token)
+
+	if apps, err := c.Apps(t.Context()); err != nil || apps == nil {
+		t.Errorf("apps %#v: %v", apps, err)
+	}
+
+	if tags, err := c.Tags(t.Context()); err != nil || tags == nil {
+		t.Errorf("tags %#v: %v", tags, err)
+	}
+}
+
+func TestAnAppIsNamedByTheStartOnlyItHas(t *testing.T) {
+	fake, _ := cloud(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/app/list" {
+			fake.ServeHTTP(w, r)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"mime-types": [{"ext": "md", "app_providers": [{"name": "Collabora"}, {"name": "CollaboraOnline"}, {"name": "OnlyOffice"}]}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := client(t, srv.URL, token)
+	sp := Space{ID: driveID, Name: "Docs"}
+
+	for app, want := range map[string]string{"only": "app=OnlyOffice", "collabora": "app=Collabora&"} {
+		if link, err := c.OpenInApp(t.Context(), sp, "restore.md", app); err != nil || !strings.Contains(link, want) {
+			t.Errorf("%s opens at %q: %v", app, link, err)
+		}
+	}
+
+	if _, err := c.OpenInApp(t.Context(), sp, "restore.md", "coll"); !errors.Is(err, ErrNotFound) ||
+		!strings.Contains(err.Error(), `"coll" could be Collabora or CollaboraOnline`) {
+		t.Errorf("a start two apps have: %v", err)
+	}
+}
+
 func TestTheTokenNeverPrints(t *testing.T) {
 	c := client(t, "https://cloud.example.com", token)
 	secret := Secret(token)
@@ -615,6 +691,28 @@ func TestTheHeadOfAFileIsRead(t *testing.T) {
 
 	if b, err := c.Head(t.Context(), docs, "restore.md", 1<<10); err != nil || !strings.HasSuffix(string(b), "--snapshot ID.") {
 		t.Errorf("a head past the end %q %v", b, err)
+	}
+}
+
+func TestAFileStillProcessedIsSaid(t *testing.T) {
+	fake, url := cloud(t)
+	c := client(t, url, token)
+	docs := Space{ID: driveID, Name: "Docs"}
+
+	fake.Processing(driveID, "restore.md", true)
+
+	if _, err := c.Read(t.Context(), docs, "restore.md"); !errors.Is(err, ErrProcessing) || !strings.Contains(err.Error(), "still processing \"restore.md\" in the space Docs") {
+		t.Errorf("read: %v", err)
+	}
+
+	if _, err := c.Head(t.Context(), docs, "restore.md", 9); !errors.Is(err, ErrProcessing) {
+		t.Errorf("head: %v", err)
+	}
+
+	fake.Processing(driveID, "restore.md", false)
+
+	if b, err := c.Read(t.Context(), docs, "restore.md"); err != nil || !strings.HasPrefix(string(b), "# Restore") {
+		t.Errorf("read once processed %q %v", b, err)
 	}
 }
 

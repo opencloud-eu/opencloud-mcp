@@ -62,6 +62,8 @@ type Space struct {
 	ETag string `json:"etag,omitempty"`
 	// Disabled is a project space its manager disabled, see DisableSpace.
 	Disabled bool `json:"disabled,omitempty"`
+	// web is the address of the web UI in the space's own link, see Client.Web
+	web string
 	// Vault is a project space the web app encrypts end to end, or what is shared of one: its
 	// names and contents reach this server encrypted, see Readable.
 	Vault bool `json:"vault,omitempty"`
@@ -80,9 +82,10 @@ type sharedFolder struct {
 func space(d libregraph.Drive) Space {
 	root := d.GetRoot()
 	deleted := root.GetDeleted()
+	web, _, _ := strings.Cut(d.GetWebUrl(), "/f/")
 	sp := Space{
 		ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-		Disabled: deleted.GetState() == "trashed", Vault: d.GetLibreGraphContentType() == vaultType,
+		Disabled: deleted.GetState() == "trashed", Vault: d.GetLibreGraphContentType() == vaultType, web: web,
 	}
 
 	// a mountpoint's root has no etag, the shared folder's has
@@ -124,12 +127,20 @@ func (s Space) Readable() error {
 	return nil
 }
 
+// HasTrash reports whether the space has a trash of its own; the Shares space and a share received
+// have none, what is deleted in a share is in the trash of the space it is shared from.
+func (s Space) HasTrash() bool { return s.Type != "virtual" && s.Type != "mountpoint" }
+
 // Entry is a file or folder of a space.
 type Entry struct {
 	Path     string    `json:"path"`
 	Folder   bool      `json:"folder,omitempty"`
 	Size     int64     `json:"size,omitempty"`
+	MIMEType string    `json:"mimeType,omitempty"`
 	Modified time.Time `json:"modified,omitzero"`
+	Tags     []string  `json:"tags,omitempty"`
+	// Link opens it in OpenCloud's web UI.
+	Link string `json:"link,omitempty"`
 	// ETag moves with the file's content, and for a folder with anything inside it.
 	ETag string `json:"-"`
 }
@@ -192,6 +203,34 @@ func (c *Client) Who() string { return c.who }
 
 // Spaces are the spaces the user sees, by LibreGraph's GET /me/drives.
 func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
+	infos, err := c.SpaceInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	spaces := make([]Space, 0, len(infos))
+	for _, i := range infos {
+		spaces = append(spaces, i.Space)
+	}
+
+	return spaces, nil
+}
+
+// Web is the address of OpenCloud's web UI as the links of its spaces have it, which the client may
+// reach at another one, like a container's; without a link it is the client's own.
+func (c *Client) Web(spaces []Space) string {
+	for _, sp := range spaces {
+		if sp.web != "" {
+			return sp.web
+		}
+	}
+
+	return c.base
+}
+
+// SpaceInfos are the spaces the user sees with their quota, readme, image and link, by LibreGraph's
+// GET /me/drives, which gives them all.
+func (c *Client) SpaceInfos(ctx context.Context) ([]SpaceInfo, error) {
 	drives, resp, err := c.graph.MeDrivesApi.ListMyDrives(ctx).Execute()
 	if resp != nil {
 		// the client has read the body already; closing it is only good form
@@ -207,12 +246,12 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 		return nil, fmt.Errorf("listing the spaces: %w", err)
 	}
 
-	spaces := make([]Space, 0, len(drives.GetValue()))
+	infos := make([]SpaceInfo, 0, len(drives.GetValue()))
 	for _, d := range drives.GetValue() {
-		spaces = append(spaces, space(d))
+		infos = append(infos, info(d, Space{}))
 	}
 
-	return spaces, nil
+	return infos, nil
 }
 
 // Space is the space ref names: its id, else its name in any case, among Spaces.
@@ -353,6 +392,9 @@ func (c *Client) explain(err error, sp Space, p string) error {
 		return fail(ErrNotFound, "%q is not in the space %s", p, sp.Name)
 	case status.Status == http.StatusUnauthorized:
 		return c.refused()
+	case status.Status == http.StatusTooEarly:
+		// OpenCloud answers 425 with no body while the file's postprocessing runs after its upload
+		return fail(ErrProcessing, "OpenCloud is still processing %q in the space %s after its upload; try again in a moment", p, sp.Name)
 	case errors.Is(err, ErrForeignOrigin):
 		return err
 	}

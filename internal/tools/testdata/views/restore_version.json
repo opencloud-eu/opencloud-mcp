@@ -1,0 +1,38 @@
+{
+  "structuredContent": {
+    "changed": [
+      "guides/install.md"
+    ],
+    "entries": [
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f6469616772616d2e706e67",
+        "mimeType": "image/png",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "guides/diagram.png",
+        "size": 5
+      },
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f696e7374616c6c2e6d64",
+        "mimeType": "text/markdown",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "guides/install.md",
+        "size": 5
+      },
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f706c61696e2e747874",
+        "mimeType": "text/plain",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "guides/plain.txt",
+        "size": 17
+      }
+    ],
+    "path": "guides",
+    "space": {
+      "etag": "\"18\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}

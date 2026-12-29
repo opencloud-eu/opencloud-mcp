@@ -230,11 +230,12 @@ func (c *Client) deleted(ctx context.Context, sp Space, key string) (Deleted, er
 	return Deleted{}, fail(ErrNotFound, "%q is not in the trash of the space %s", key, sp.Name)
 }
 
-// trashURL is the address of the space's trash; a mountpoint has none of its own, what is deleted
-// in a shared folder goes to the trash of its owner's space.
+// trashURL is the address of the space's trash, refused for a space that has none; OpenCloud answers
+// that with an empty 500.
 func (c *Client) trashURL(sp Space) (string, error) {
-	if sp.shared != nil {
-		return "", fail(ErrNotFound, "%s is a folder others share with %s, it has no trash of its own: what is deleted in it goes to its owner's trash", sp.Name, c.who)
+	if !sp.HasTrash() {
+		return "", fail(ErrNotFound, "the space %s holds shares received and has no trash of its own; what is deleted in a share is in "+
+			"the trash of the space it is shared from", sp.Name)
 	}
 
 	return c.base + "/dav/spaces/trash-bin/" + url.PathEscape(sp.ID), nil

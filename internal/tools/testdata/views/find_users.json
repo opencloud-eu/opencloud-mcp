@@ -1,0 +1,14 @@
+{
+  "structuredContent": {
+    "people": [
+      {
+        "id": "user-bob",
+        "kind": "user",
+        "login": "bob",
+        "name": "Bob Example"
+      }
+    ],
+    "query": "bob"
+  },
+  "view": "shares"
+}

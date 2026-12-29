@@ -1,0 +1,26 @@
+{
+  "structuredContent": {
+    "activities": [
+      {
+        "by": "Alice Example",
+        "id": "activity-7",
+        "message": "Alice Example added install.md to Docs",
+        "when": "2026-01-15T09:30:00Z"
+      },
+      {
+        "by": "Alice Example",
+        "id": "activity-5",
+        "message": "Alice Example added install.md to Docs",
+        "when": "2026-01-15T09:30:00Z"
+      }
+    ],
+    "path": "guides",
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "history"
+}

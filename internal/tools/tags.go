@@ -9,25 +9,30 @@ import (
 )
 
 func (t *tools) tagTools(s *mcp.Server) {
+	t.addBrowser(s)
+
 	add(t, s, &mcp.Tool{
 		Name:        "list_tags",
 		Title:       "List the tags",
-		Description: "List the tags in use on the files and folders the user sees.",
+		Description: "List the tags in use on the files and folders the user sees." + inView,
 		Annotations: readOnly("List the tags"),
+		Meta:        withView(browserView),
 	}, t.listTags)
 
 	add(t, s, &mcp.Tool{
 		Name:        "add_tags",
 		Title:       "Add tags",
-		Description: "Tag a file or folder.",
+		Description: "Tag a file or folder." + inView,
 		Annotations: idempotent(adds("Add tags")),
+		Meta:        withView(browserView),
 	}, t.addTags)
 
 	add(t, s, &mcp.Tool{
 		Name:        "remove_tags",
 		Title:       "Remove tags",
-		Description: "Take tags off a file or folder.",
+		Description: "Take tags off a file or folder." + inView,
 		Annotations: idempotent(changes("Remove tags")),
+		Meta:        withView(browserView),
 	}, t.removeTags)
 }
 
@@ -61,18 +66,18 @@ func (t *tools) listTags(ctx context.Context, req *mcp.CallToolRequest, _ struct
 	return text(strings.Join(all, ", ")), tags{Tags: all}, nil
 }
 
-func (t *tools) addTags(ctx context.Context, req *mcp.CallToolRequest, in tagging) (*mcp.CallToolResult, tags, error) {
+func (t *tools) addTags(ctx context.Context, req *mcp.CallToolRequest, in tagging) (*mcp.CallToolResult, listing, error) {
 	return t.retag(ctx, req, in, true)
 }
 
-func (t *tools) removeTags(ctx context.Context, req *mcp.CallToolRequest, in tagging) (*mcp.CallToolResult, tags, error) {
+func (t *tools) removeTags(ctx context.Context, req *mcp.CallToolRequest, in tagging) (*mcp.CallToolResult, listing, error) {
 	return t.retag(ctx, req, in, false)
 }
 
-func (t *tools) retag(ctx context.Context, req *mcp.CallToolRequest, in tagging, on bool) (*mcp.CallToolResult, tags, error) {
+func (t *tools) retag(ctx context.Context, req *mcp.CallToolRequest, in tagging, on bool) (*mcp.CallToolResult, listing, error) {
 	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
 	if err != nil {
-		return nil, tags{}, err
+		return nil, listing{}, err
 	}
 
 	retag := c.Untag
@@ -82,12 +87,13 @@ func (t *tools) retag(ctx context.Context, req *mcp.CallToolRequest, in tagging,
 
 	now, err := retag(ctx, sp, p, in.Tags)
 	if err != nil {
-		return nil, tags{}, err
+		return nil, listing{}, err
 	}
 
-	if len(now) == 0 {
-		return text(where(sp, p) + " has no tags."), tags{Tags: now}, nil
+	done := where(sp, p) + " has no tags."
+	if len(now) > 0 {
+		done = fmt.Sprintf("%s has the tags %s.", where(sp, p), strings.Join(now, ", "))
 	}
 
-	return text(fmt.Sprintf("%s has the tags %s.", where(sp, p), strings.Join(now, ", "))), tags{Tags: now}, nil
+	return t.folderShown(ctx, c, sp, parent(p), done, p)
 }

@@ -1,0 +1,52 @@
+{
+  "structuredContent": {
+    "changed": [
+      "restore.md"
+    ],
+    "entries": [
+      {
+        "folder": true,
+        "link": "https://cloud.example.com/f/storage$docs%212f647261667473",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "drafts"
+      },
+      {
+        "folder": true,
+        "link": "https://cloud.example.com/f/storage$docs%212f677569646573",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "guides"
+      },
+      {
+        "folder": true,
+        "link": "https://cloud.example.com/f/storage$docs%212f72656c6561736573",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "releases"
+      },
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f726573746f72652e6d64",
+        "mimeType": "text/markdown",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "restore.md",
+        "size": 122,
+        "tags": [
+          "final"
+        ]
+      },
+      {
+        "link": "https://cloud.example.com/f/storage$docs%212f7465616d2e706e67",
+        "mimeType": "image/png",
+        "modified": "2026-01-15T09:30:00Z",
+        "path": "team.png",
+        "size": 119
+      }
+    ],
+    "path": "",
+    "space": {
+      "etag": "\"18\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    }
+  },
+  "view": "browser"
+}

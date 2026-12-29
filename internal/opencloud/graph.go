@@ -52,9 +52,13 @@ func (c *Client) List(ctx context.Context, sp Space, dir string) ([]Entry, error
 
 	out := make([]Entry, 0, len(page.Value))
 	for _, it := range page.Value {
-		e := Entry{Path: path.Join(dir, it.GetName()), Folder: it.Folder != nil, Modified: it.GetLastModifiedDateTime(), ETag: it.GetETag()}
+		e := Entry{
+			Path: path.Join(dir, it.GetName()), Folder: it.Folder != nil, Modified: it.GetLastModifiedDateTime(),
+			Tags: it.LibreGraphTags, Link: it.GetWebUrl(), ETag: it.GetETag(),
+		}
 		if !e.Folder {
-			e.Size = it.GetSize()
+			file := it.GetFile()
+			e.Size, e.MIMEType = it.GetSize(), file.GetMimeType()
 		}
 
 		out = append(out, e)

@@ -1,0 +1,15 @@
+{
+  "structuredContent": {
+    "link": "https://cloud.example.com/f/storage$docs%212f726573746f72652e6d64",
+    "mimeType": "text/markdown",
+    "path": "restore.md",
+    "space": {
+      "etag": "\"26\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    },
+    "text": "# Restore\n\nPick a snapshot first.\n\n## A single file\n\nRun lark restore --file PATH.\n\n## Everything\n\nRun lark restore --all."
+  },
+  "view": "browser"
+}

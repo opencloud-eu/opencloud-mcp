@@ -1,0 +1,39 @@
+{
+  "structuredContent": {
+    "current": {
+      "id": "storage$docs!2f6775696465732f696e7374616c6c2e6d64",
+      "link": "https://cloud.example.com/f/storage$docs%212f6775696465732f696e7374616c6c2e6d64",
+      "mimeType": "text/markdown",
+      "modified": "2026-01-15T09:30:00Z",
+      "path": "guides/install.md",
+      "permissions": [
+        "content/read",
+        "standard/delete",
+        "deleted/delete"
+      ],
+      "size": 6,
+      "space": "storage$docs",
+      "spaceName": "Docs"
+    },
+    "path": "guides/install.md",
+    "space": {
+      "etag": "\"18\"",
+      "id": "storage$docs",
+      "name": "Docs",
+      "type": "project"
+    },
+    "versions": [
+      {
+        "key": "storage$docs!2f6775696465732f696e7374616c6c2e6d64.REV.6",
+        "size": 5,
+        "written": "2026-01-15T09:30:00Z"
+      },
+      {
+        "key": "storage$docs!2f6775696465732f696e7374616c6c2e6d64.REV.4",
+        "size": 40,
+        "written": "2026-01-15T09:30:00Z"
+      }
+    ]
+  },
+  "view": "history"
+}
