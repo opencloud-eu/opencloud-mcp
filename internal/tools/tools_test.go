@@ -499,6 +499,17 @@ func TestTheAggregationsAreOutlined(t *testing.T) {
 	if isErr || !strings.HasPrefix(out, "restore.md") || !strings.Contains(out, "\nsum of size: ") {
 		t.Errorf("hits and aggregations %q", out)
 	}
+
+	// a metric adds no level to the three of the buckets
+	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "aggregations": []map[string]any{{"field": "mimeType", "subAggregations": []map[string]any{{"field": "name", "subAggregations": []map[string]any{{"field": "size", "subAggregations": []map[string]any{{"field": "size", "metric": "max"}}}}}}}}})
+	if isErr || !strings.HasPrefix(out, "1 matches in all.\nmimeType:\n  text/markdown: 1\n    name:\n      restore.md: 1\n        size:\n          ") || !strings.Contains(out, "\n            max of size: ") {
+		t.Errorf("a metric below three levels of buckets %q", out)
+	}
+
+	out, isErr = call(t, cs, "search", map[string]any{"space": "Docs", "query": "restore", "aggregations": slices.Repeat([]map[string]any{{"field": "size", "metric": "sum"}}, 17)})
+	if !isErr || !strings.Contains(out, "at most 16 aggregations") {
+		t.Errorf("17 aggregations %q", out)
+	}
 }
 
 func TestTheHitsAreOrderedByAField(t *testing.T) {

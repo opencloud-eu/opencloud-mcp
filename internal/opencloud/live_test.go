@@ -477,9 +477,41 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 		t.Errorf("the tags %+v", b)
 	}
 
-	for _, a := range []Aggregation{{Field: "mediatype"}, {Field: "mtime"}, {Field: "lastModifiedDateTime"}, {Field: "photo.takenDateTime"}, {Field: "name", Metric: "sum"}} {
+	for _, a := range []Aggregation{{Field: "mediatype"}, {Field: "mtime"}, {Field: "lastModifiedDateTime"}, {Field: "photo.takenDateTime"}, {Field: "audio.mood"}, {Field: "name", Metric: "sum"}, {Field: "photo.takenDateTime", Metric: "max"}} {
 		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{a}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), a.Field) {
 			t.Errorf("the aggregation %+v: %v", a, err)
+		}
+	}
+
+	// a metric adds no level to the three of the buckets
+	nested := Aggregation{Field: "mimeType", SortBy: "keyAsString", Sub: []Aggregation{{Field: "name", SortBy: "keyAsString", Sub: []Aggregation{{Field: "size", Sub: []Aggregation{{Field: "size", Metric: "sum"}}}}}}}
+
+	res, err = c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: []Aggregation{nested}})
+	if err != nil || len(res.Aggregations) != 1 || len(res.Aggregations[0].Buckets) != 2 {
+		t.Fatalf("the nested aggregations %+v %v", res, err)
+	}
+
+	var sums []string
+	for _, kind := range res.Aggregations[0].Buckets {
+		for _, name := range kind.Aggregations[0].Buckets {
+			for _, size := range name.Aggregations[0].Buckets {
+				sums = append(sums, fmt.Sprintf("%s %s %s %v", kind.Key, name.Key, size.Key, *size.Aggregations[0].Value))
+			}
+		}
+	}
+
+	if want := []string{"text/markdown plan.md 6 6", "text/plain budget.txt 700 700", "text/plain old.txt 3 3"}; !slices.Equal(sums, want) {
+		t.Errorf("the nested sums %q, want %q", sums, want)
+	}
+
+	total := Aggregation{Field: "size", Metric: "sum"}
+	for why, aggs := range map[string][]Aggregation{
+		"at most 16 aggregations": slices.Repeat([]Aggregation{total}, 17),
+		"at most 3 levels deep":   {{Field: "name", Sub: []Aggregation{nested}}},
+		"no buckets to nest":      {{Field: "size", Metric: "sum", Sub: []Aggregation{total}}},
+	} {
+		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Aggregations: aggs}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), why) {
+			t.Errorf("aggregations beyond the limits: %v, want %q", err, why)
 		}
 	}
 
@@ -511,8 +543,24 @@ func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 			t.Errorf("by name %q", got)
 		}
 
-		if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Size: 1, Sort: []Sort{{Field: "mtime"}}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), "not sortable") {
-			t.Errorf("ordered by mtime: %v", err)
+		for _, field := range []string{"mtime", "audio.mood"} {
+			if _, err := c.Search(t.Context(), &personal, Query{KQL: files, Size: 1, Sort: []Sort{{Field: field}}}); !errors.Is(err, ErrBadSearch) || !strings.Contains(err.Error(), "not sortable") {
+				t.Errorf("ordered by %s: %v", field, err)
+			}
+		}
+
+		// a page past the end has no hits, and the total of all
+		for from, want := range map[int][]string{0: {"budget.txt", "old.txt"}, 2: {"plan.md"}, 9: nil} {
+			res, err := c.Search(t.Context(), &personal, Query{KQL: files, From: from, Size: 2, Sort: []Sort{{Field: "name"}}})
+
+			var got []string
+			for _, h := range res.Hits {
+				got = append(got, path.Base(h.Path))
+			}
+
+			if err != nil || !slices.Equal(got, want) || res.Total != 3 || res.More != (from == 0) {
+				t.Errorf("the page from %d: %q of %d, more %v, %v", from, got, res.Total, res.More, err)
+			}
 		}
 	}
 
