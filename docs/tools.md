@@ -245,7 +245,10 @@ Each query goes through OpenCloud's own parser (`pkg/kql` of the OpenCloud modul
 sent, so a query OpenCloud cannot read is refused at once with OpenCloud's reason. Two mistakes
 OpenCloud answers with an empty result instead of an error: a range of no number or date
 (`size>abc`, which the parser reads as words) and a field it does not know. A search that finds
-nothing names either, a field counting as unknown when the report uses it nowhere.
+nothing names either, a field counting as unknown when the report uses it nowhere. For a hit's
+property and a field of Microsoft's KQL that a query names differently, it names the field to use:
+`mtime` for `lastModifiedDateTime` and `LastModifiedTime`, `mediatype` for `mimeType` and
+`filetype`, `name` for `filename`.
 
 What it finds depends on the instance. Out of the box OpenCloud indexes names and metadata only,
 so a search finds files by name. With content extraction (Apache Tika, `SEARCH_EXTRACTOR_TYPE=tika`)
