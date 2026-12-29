@@ -14,11 +14,11 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { bytes } from "@/shared/space";
 import { date } from "@/shared/format";
-import { base, dir } from "./files";
+import { dir, title } from "./files";
 
 // the columns, with when as the date's: modified, or deleted in the trash
 const columnsOf = (when, t) => [
-  { key: "name", label: t("files.name"), by: (a, b) => base(a.path).localeCompare(base(b.path)) },
+  { key: "name", label: t("files.name"), by: (a, b) => title(a).localeCompare(title(b)) },
   { key: "size", label: t("files.size"), by: (a, b) => (a.size ?? 0) - (b.size ?? 0), className: "text-right" },
   { key: when.key, label: when.label ?? t("files.modified"), by: (a, b) => (a[when.key] ?? "").localeCompare(b[when.key] ?? "") },
 ];
@@ -85,7 +85,7 @@ export default function FileTable({ rows, rowKey, name, first, presorted, when =
             )}
             {menu && (
               <TableCell className="w-0 py-1 align-top">
-                <RowMenu name={base(e.path)} actions={menu(e).filter((a) => a.onClick)} />
+                <RowMenu name={title(e)} actions={menu(e).filter((a) => a.onClick)} />
               </TableCell>
             )}
           </TableRow>
@@ -130,7 +130,7 @@ export function Name({ entry, open, Icon }) {
       className="flex max-w-full items-center gap-2 rounded text-start enabled:hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
     >
       <Icon className={entry.folder ? "size-4 shrink-0 text-primary" : "size-4 shrink-0 text-muted-foreground"} />
-      <span className="truncate">{base(entry.path)}</span>
+      <span className="truncate">{title(entry)}</span>
     </button>
   );
 }

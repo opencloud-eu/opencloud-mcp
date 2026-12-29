@@ -172,6 +172,17 @@ describe("the browser", () => {
     await waitFor(() => expect(document.body.style.minHeight).toBe(""));
   });
 
+  test("names a hit on a space itself by the space, without a rename or delete", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const result = { ...results.search.structuredContent, hits: [{ space: "s$handbook", spaceName: "Handbook", path: "", folder: true }] };
+    render(<BrowserView app={host()} can={() => true} result={result} content={[]} again={null} error="" />);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("files.actionsFor", { name: "Handbook" }) }));
+    await screen.findByRole("menuitem", { name: i18n.t("files.details") });
+    expect(screen.queryByRole("menuitem", { name: i18n.t("files.rename") })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: i18n.t("files.delete") })).toBeNull();
+  });
+
   test("starts at the first hit again when a filter changes", async () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     onTestFinished(() => vi.unstubAllGlobals());

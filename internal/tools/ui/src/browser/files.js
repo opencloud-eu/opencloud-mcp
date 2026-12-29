@@ -21,6 +21,9 @@ import i18n from "@/shared/i18n";
 
 export const base = (p) => p.slice(p.lastIndexOf("/") + 1);
 
+// what a file is called; a hit on a space or a shared folder itself has no path, only the space's name
+export const title = (e) => base(e.path) || e.spaceName;
+
 // the folder of a path, "" at the top of its space
 export const dir = (p) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
 
@@ -43,9 +46,9 @@ export const actions = (e, space, nav) => [
   { label: i18n.t("files.read"), Icon: BookOpenTextIcon, onClick: !e.folder && readable(e.path) && nav.read(space, e.path) },
   { label: i18n.t("files.details"), Icon: InfoIcon, onClick: nav.item(space.id, e.path) },
   { label: i18n.t("common.openInOpenCloud"), Icon: ExternalLinkIcon, onClick: nav.link(e.link) },
-  { label: i18n.t("files.openInApp"), Icon: AppWindowIcon, onClick: !e.folder && nav.app(space.id, e.path) },
-  { label: i18n.t("files.rename"), Icon: PencilIcon, onClick: nav.ask("rename", space.id, e.path) },
-  { label: i18n.t("files.delete"), Icon: Trash2Icon, onClick: nav.ask("delete", space.id, e.path) },
+  { label: i18n.t("files.openInApp"), Icon: AppWindowIcon, onClick: !e.folder && e.path && nav.app(space.id, e.path) },
+  { label: i18n.t("files.rename"), Icon: PencilIcon, onClick: e.path && nav.ask("rename", space.id, e.path) },
+  { label: i18n.t("files.delete"), Icon: Trash2Icon, onClick: e.path && nav.ask("delete", space.id, e.path) },
 ];
 
 export const icon = (e) => (e.folder ? FolderIcon : (icons.find(([t]) => t.test(e.mimeType ?? ""))?.[1] ?? FileIcon));
