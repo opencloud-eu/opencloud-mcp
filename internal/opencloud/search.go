@@ -114,6 +114,11 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 		return Result{}, fail(ErrBadQuery, "the search has no query")
 	}
 
+	spaces, kql, err := c.scope(ctx, sp, kql)
+	if err != nil {
+		return Result{}, err
+	}
+
 	where := "every space"
 	if sp != nil {
 		where = "the space " + sp.Name
@@ -185,14 +190,6 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	out.Total = container.GetTotal()
 	out.More = container.GetMoreResultsAvailable()
 	out.Aggregations = facets(container.Aggregations)
-
-	var spaces []Space
-	if sp != nil {
-		spaces = []Space{*sp}
-	} else if spaces, err = c.Spaces(ctx); err != nil {
-		return Result{}, err
-	}
-
 	out.Hits = make([]Hit, 0, len(container.Hits))
 	web := c.Web(spaces)
 
@@ -204,6 +201,38 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	}
 
 	return out, nil
+}
+
+// scope is the spaces whose hits a search answers, the one of sp or every one that is no vault, and
+// the query that leaves the vaults out, so that their hits, encrypted names, count in no limit,
+// total or aggregation.
+func (c *Client) scope(ctx context.Context, sp *Space, kql string) ([]Space, string, error) {
+	if sp != nil {
+		return []Space{*sp}, kql, sp.Readable()
+	}
+
+	all, err := c.Spaces(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var not strings.Builder
+
+	spaces := make([]Space, 0, len(all))
+
+	for _, s := range all {
+		if s.Vault {
+			fmt.Fprintf(&not, " AND NOT rootid:%q", s.ID)
+		} else {
+			spaces = append(spaces, s)
+		}
+	}
+
+	if not.Len() > 0 {
+		kql = "(" + kql + ")" + not.String()
+	}
+
+	return spaces, kql, nil
 }
 
 // option is the aggregation as LibreGraph takes it: a metric, or buckets with their definition
@@ -302,19 +331,12 @@ func hit(h libregraph.SearchHit, spaces []Space) (Hit, bool) {
 
 	var out Hit
 
-	for _, sp := range spaces {
-		if sp.ID == ref.GetDriveId() {
-			out = Hit{Space: sp.ID, SpaceName: sp.Name}
-
-			break
-		}
-	}
-
-	if out.Space == "" {
+	sp, p, ok := placed(spaces, ref.GetDriveId(), strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/"), r.GetId())
+	if !ok {
 		return out, false
 	}
 
-	out.Path = strings.TrimPrefix(path.Join(ref.GetPath(), r.GetName()), "/")
+	out = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 	out.ID = r.GetId()
 	out.Folder = r.Folder != nil
 	out.Size = r.GetSize()
@@ -410,19 +432,25 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 		return nil, fail(ErrBadQuery, "the search has no query")
 	}
 
+	spaces, kql, err := c.scope(ctx, sp, query)
+	if err != nil {
+		return nil, err
+	}
+
 	var body bytes.Buffer
 	body.WriteString(`<?xml version="1.0" encoding="utf-8"?><oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 	body.WriteString(`<d:prop><oc:name/><oc:fileid/><d:getcontentlength/><oc:size/><d:resourcetype/><d:getcontenttype/>` +
 		`<d:getlastmodified/><oc:tags/><oc:favorite/><oc:score/><oc:highlights/></d:prop><oc:search><oc:pattern>`)
 
-	if err := xml.EscapeText(&body, []byte(query)); err != nil {
+	if err := xml.EscapeText(&body, []byte(kql)); err != nil {
 		return nil, fmt.Errorf("writing the search: %w", err)
 	}
 
 	fmt.Fprintf(&body, `</oc:pattern><oc:limit>%d</oc:limit></oc:search></oc:search-files>`, limit)
 
 	where, at := "every space", c.base+"/dav/spaces/"
-	if sp != nil {
+	// a search below a mountpoint's id finds nothing, its hits are among every space's
+	if sp != nil && sp.shared == nil {
 		where, at = "the space "+sp.Name, c.spaceURL(*sp)
 	}
 
@@ -454,13 +482,6 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	var ms multistatus
 	if err := xml.NewDecoder(io.LimitReader(resp.Body, MaxRead)).Decode(&ms); err != nil {
 		return nil, fmt.Errorf("reading the search's answer: %w", err)
-	}
-
-	var spaces []Space
-	if sp != nil {
-		spaces = []Space{*sp}
-	} else if spaces, err = c.Spaces(ctx); err != nil {
-		return nil, err
 	}
 
 	hits := make([]Hit, 0, len(ms.Responses))
@@ -495,7 +516,7 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 	var h Hit
 
 	for _, sp := range spaces {
-		if p, ok := inSpace(r.Href, sp.ID); ok {
+		if p, ok := inSpace(r.Href, sp); ok {
 			h = Hit{Space: sp.ID, SpaceName: sp.Name, Path: p}
 
 			break
@@ -536,8 +557,9 @@ func davHit(r response, spaces []Space) (Hit, bool) {
 }
 
 // inSpace is the path in the space of a result's href, /dav/spaces/<space id>/<path>; a result
-// of any other space is not the space's.
-func inSpace(href, spaceID string) (string, bool) {
+// of any other space is not the space's. OpenCloud names a mountpoint <storage>$<space>!<share>
+// in a href <storage>!<share>.
+func inSpace(href string, sp Space) (string, bool) {
 	u, err := url.Parse(href)
 	if err != nil {
 		return "", false
@@ -549,7 +571,15 @@ func inSpace(href, spaceID string) (string, bool) {
 	}
 
 	id, p, _ := strings.Cut(rest, "/")
-	if storage(id) != storage(spaceID) {
+
+	if sp.shared != nil {
+		st, _, _ := strings.Cut(sp.ID, "$")
+		_, share, _ := strings.Cut(sp.ID, "!")
+
+		if id != st+"!"+share {
+			return "", false
+		}
+	} else if storage(id) != storage(sp.ID) {
 		return "", false
 	}
 

@@ -31,6 +31,8 @@ var (
 	// ErrProcessing is a file OpenCloud still processes after its upload, like scanning it or
 	// extracting its text, and gives out only afterwards.
 	ErrProcessing = errors.New("still processing")
+	// ErrVault is a vault's files, which reach this server only encrypted.
+	ErrVault = errors.New("space is a vault")
 	// ErrBadQuery is a search query OpenCloud's search refuses.
 	ErrBadQuery = errors.New("query refused")
 	// ErrBadSearch is a search OpenCloud refuses for anything but its query, like an aggregation's field.

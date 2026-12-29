@@ -30,14 +30,15 @@ type Deleted struct {
 // Trash is what was deleted in the space, newest first, by a WebDAV PROPFIND of
 // /dav/spaces/trash-bin/<space id>.
 func (c *Client) Trash(ctx context.Context, sp Space) ([]Deleted, error) {
-	if err := hasTrash(sp); err != nil {
-		return nil, err
-	}
-
 	body := `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>` +
 		`<oc:trashbin-original-location/><oc:trashbin-delete-timestamp/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>`
 
-	resp, err := c.davSend(ctx, "PROPFIND", c.trashURL(sp), strings.NewReader(body), map[string]string{depth: "1"})
+	trash, err := c.trashURL(sp)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.davSend(ctx, "PROPFIND", trash, strings.NewReader(body), map[string]string{depth: "1"})
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +105,11 @@ func (c *Client) Trash(ctx context.Context, sp Space) ([]Deleted, error) {
 // Restore brings the deleted item of the key back to the path to of the space, its old path when to
 // is empty, by WebDAV MOVE out of the trash, and gives the path it is at.
 func (c *Client) Restore(ctx context.Context, sp Space, key, to string) (string, error) {
+	trash, err := c.trashURL(sp)
+	if err != nil {
+		return "", err
+	}
+
 	d, err := c.deleted(ctx, sp, key)
 	if err != nil {
 		return "", err
@@ -124,7 +130,7 @@ func (c *Client) Restore(ctx context.Context, sp Space, key, to string) (string,
 		}
 	}
 
-	resp, err := c.davDo(ctx, "MOVE", c.trashURL(sp)+"/"+url.PathEscape(d.Key), map[string]string{
+	resp, err := c.davDo(ctx, "MOVE", trash+"/"+url.PathEscape(d.Key), map[string]string{
 		destination: c.spaceURL(sp) + "/" + escapePath(to),
 		"Overwrite": "F",
 	})
@@ -148,16 +154,17 @@ func (c *Client) Restore(ctx context.Context, sp Space, key, to string) (string,
 // Purge deletes the item of the key from the trash of the space for good, by WebDAV DELETE; one
 // that is gone already is done.
 func (c *Client) Purge(ctx context.Context, sp Space, key string) error {
-	if err := hasTrash(sp); err != nil {
-		return err
-	}
-
 	key = strings.TrimSpace(key)
 	if key == "" || strings.ContainsAny(key, "/\\") {
 		return fail(ErrNotFound, "%q is no key of the trash", key)
 	}
 
-	resp, err := c.davDo(ctx, http.MethodDelete, c.trashURL(sp)+"/"+url.PathEscape(key), nil)
+	trash, err := c.trashURL(sp)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.davDo(ctx, http.MethodDelete, trash+"/"+url.PathEscape(key), nil)
 	if err != nil {
 		return err
 	}
@@ -176,7 +183,8 @@ func (c *Client) Purge(ctx context.Context, sp Space, key string) error {
 // EmptyTrash deletes everything in the trash of the space for good, by WebDAV DELETE of the trash;
 // only for a user whose role in the space may delete from the trash.
 func (c *Client) EmptyTrash(ctx context.Context, sp Space) error {
-	if err := hasTrash(sp); err != nil {
+	trash, err := c.trashURL(sp)
+	if err != nil {
 		return err
 	}
 
@@ -189,7 +197,7 @@ func (c *Client) EmptyTrash(ctx context.Context, sp Space) error {
 		return fail(ErrDenied, "%s may not delete from the trash of the space %s", c.who, sp.Name)
 	}
 
-	resp, err := c.davDo(ctx, http.MethodDelete, c.trashURL(sp), nil)
+	resp, err := c.davDo(ctx, http.MethodDelete, trash, nil)
 	if err != nil {
 		return err
 	}
@@ -222,16 +230,13 @@ func (c *Client) deleted(ctx context.Context, sp Space, key string) (Deleted, er
 	return Deleted{}, fail(ErrNotFound, "%q is not in the trash of the space %s", key, sp.Name)
 }
 
-// hasTrash refuses the trash of a space that has none; OpenCloud answers it with an empty 500.
-func hasTrash(sp Space) error {
-	if sp.HasTrash() {
-		return nil
+// trashURL is the address of the space's trash, refused for a space that has none; OpenCloud answers
+// that with an empty 500.
+func (c *Client) trashURL(sp Space) (string, error) {
+	if !sp.HasTrash() {
+		return "", fail(ErrNotFound, "the space %s holds shares received and has no trash of its own; what is deleted in a share is in "+
+			"the trash of the space it is shared from", sp.Name)
 	}
 
-	return fail(ErrNotFound, "the space %s holds shares received and has no trash of its own; what is deleted in a share is in "+
-		"the trash of the space it is shared from", sp.Name)
-}
-
-func (c *Client) trashURL(sp Space) string {
-	return c.base + "/dav/spaces/trash-bin/" + url.PathEscape(sp.ID)
+	return c.base + "/dav/spaces/trash-bin/" + url.PathEscape(sp.ID), nil
 }

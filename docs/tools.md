@@ -25,6 +25,12 @@ never folded back in), the path is taken and nothing is to be overwritten, the u
 it there, like a viewer writing, or OpenCloud still processes a file just uploaded, as it scans it
 or extracts its text, and gives it out a moment later.
 
+A folder others share with the user is a space of its own, of the type `mountpoint`, named like the
+folder: the tools take the paths below it, as in any other space. OpenCloud finds no path below a
+mountpoint's id, so the server looks it up below the shared folder in its owner's space, and
+answers with the mountpoint and the path below it. Versions and activities there need a role
+that may see who it is shared with, which "Can edit" is not.
+
 ## Spaces
 
 | Tool                  | Kind    | API   | What it does                                                                       |
@@ -40,6 +46,16 @@ or extracts its text, and gives it out a moment later.
 | `add_space_member`    | adds    | Graph | gives a user or group access to a project space with a role                        |
 | `update_space_member` | changes | Graph | role or expiry of a member                                                         |
 | `remove_space_member` | changes | Graph | takes a member's access away                                                       |
+
+A vault, a project space OpenCloud's web app encrypts end to end, is listed with `vault` set, and
+the tools of this section work on it, except for its readme and image. Its names and contents reach
+the server only encrypted, the key stays in the browser, so every tool that reads or changes its
+files refuses it and says so; the search across all spaces, the trash across all spaces,
+`list_shared_by_me` and the resources leave it out. OpenCloud does not tell a user who is no member
+of the vault that a file or folder shared with them is from one, so the server knows it by the
+shape of its encrypted name and treats it the same; a plain item shared from a project space whose
+name happens to have that shape is refused too. `list_shared_with_me` and the notifications still show
+the encrypted name.
 
 ## Files and folders
 
@@ -150,6 +166,8 @@ On purpose, no tool for:
 - binary files: a model writes text; an upload from a URL would let the server fetch from anywhere
 - shortcuts, duplicating a space, a space from chosen files: a model does them with `write_file`,
   `create_space` and `copy_item`
+- the files of a vault: decrypting them would take the vault's password, which would end its
+  encryption end to end
 
 ## Resources
 
@@ -160,8 +178,8 @@ opencloud:///spaces/<space id>/<path>
 ```
 
 each segment path-escaped, also served as the template `opencloud:///spaces/{space}/{+path}`.
-The template completes (`completion/complete`): `space` to the ids of the spaces whose name or id
-starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
+The template completes (`completion/complete`): `space` to the ids of the spaces, vaults aside,
+whose name or id starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
 the folder up to the typed path's last `/`.
 
 - `resources/list` gives the documents of one space per page; the cursor names the next space.
@@ -327,7 +345,8 @@ not before a resource it reads, and opens no view by itself; neither can be turn
 `search` is OpenCloud's search service, the same one the web UI's search bar uses. `search`
 and `list_favorites` are LibreGraph's `POST /v1beta1/search/query`, which takes OpenCloud's query
 language, KQL, as it is; one space is a `scope:"<space id>"` term in front of the query, all of
-them is the query alone.
+them is the query alone. A folder others share is such a scope only in an OpenCloud after 9.3.0
+(opencloud-eu/opencloud#4411): 9.3.0 finds nothing in it alone, but does among every space.
 
 That route came with OpenCloud 9.3.0. An earlier one answers it with 404; `search` then says to
 start the server with `--no-graph-search`. With it, `search` and `list_favorites` are the WebDAV

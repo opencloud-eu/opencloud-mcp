@@ -1087,6 +1087,37 @@ func TestDeletingFromTheTrashShowsWhatIsLeft(t *testing.T) {
 	}
 }
 
+// A folder alice shares with bob is a space of his, a mountpoint, in which the tools work by the
+// paths below the folder; it has no trash, so his trash of every space leaves it out.
+func TestAFolderSharedWithBobIsWorkedInByHim(t *testing.T) {
+	alice, bob, _ := connectBoth(t)
+
+	if out, isErr := call(t, alice, "share_item", map[string]any{"space": "Docs", "path": "guides", "recipients": []string{"bob"}, "role": "can edit"}); isErr {
+		t.Fatalf("share_item %q", out)
+	}
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_spaces", nil, "Bob (personal, id bob-id)\nguides (mountpoint, id mounts$mounts!share-"},
+		{"read_file", map[string]any{"space": "guides", "path": "install.md"}, "Install with apt install larkspur-agent."},
+		{"write_file", map[string]any{"space": "guides", "path": "notes/bob.md", "content": "# Bob"}, "Wrote notes/bob.md"},
+		{"list_folder", map[string]any{"space": "guides", "path": "notes"}, "bob.md"},
+		{"search", map[string]any{"space": "guides", "query": "larkspur"}, "install.md"},
+		{"list_trash", map[string]any{}, "The trash is empty."},
+	} {
+		if out, isErr := call(t, bob, c.tool, c.args); isErr || !strings.Contains(out, c.want) {
+			t.Errorf("%s: %q", c.tool, out)
+		}
+	}
+
+	if out, isErr := call(t, bob, "list_trash", map[string]any{"space": "guides"}); !isErr || !strings.Contains(out, "no trash of its own") {
+		t.Errorf("the trash of guides %q", out)
+	}
+}
+
 func TestAProjectSpaceIsMadeSharedDisabledAndDeleted(t *testing.T) {
 	alice, bob, _ := connectBoth(t)
 
@@ -2387,5 +2418,67 @@ func TestTheCacheHintsKeepTheUsersDataPrivate(t *testing.T) {
 		if c.got.CacheScope != "private" || c.got.TTLMs != c.keep {
 			t.Errorf("%s is %+v, want private for %d ms", what, c.got, c.keep)
 		}
+	}
+}
+
+func TestAVaultIsListedAndItsFilesAreRefused(t *testing.T) {
+	cs, fake := connect(t)
+	if err := fake.Space("storage$vault", "Vault", "project", map[string]string{"/secret.md": "encrypted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fake.Vault("storage$vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, isErr := call(t, cs, "list_spaces", nil); isErr || !strings.Contains(out, "Vault (project, a vault: encrypted, its files out of reach, id storage$vault)\n") {
+		t.Errorf("spaces %q", out)
+	}
+
+	if out, isErr := call(t, cs, "get_space", map[string]any{"space": "Vault"}); isErr || !strings.Contains(out, "a vault: encrypted end to end") {
+		t.Errorf("space %q", out)
+	}
+
+	for name, args := range map[string]map[string]any{
+		"list_folder":    {"space": "Vault"},
+		"read_file":      {"space": "Vault", "path": "secret.md"},
+		"write_file":     {"space": "Vault", "path": "plain.md", "content": "plain"},
+		"get_item":       {"space": "Vault", "path": "secret.md"},
+		"create_folder":  {"space": "Vault", "path": "plain"},
+		"list_documents": {"space": "Vault"},
+		"search":         {"space": "Vault", "kql": "name:secret"},
+		"list_trash":     {"space": "Vault"},
+		"copy_item":      {"space": "Docs", "path": "restore.md", "toSpace": "Vault", "to": "restore.md"},
+	} {
+		if out, isErr := call(t, cs, name, args); !isErr || !strings.Contains(out, "the space Vault is a vault, encrypted end to end") {
+			t.Errorf("%s %q", name, out)
+		}
+	}
+
+	for r, err := range cs.Resources(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(r.URI, "vault") {
+			t.Errorf("resource %s", r.URI)
+		}
+	}
+
+	res, err := cs.Complete(t.Context(), &mcp.CompleteParams{
+		Ref:      &mcp.CompleteReference{Type: "ref/resource", URI: template.URITemplate},
+		Argument: mcp.CompleteParamsArgument{Name: "space", Value: "storage"},
+	})
+	if err != nil || !slices.Equal(res.Completion.Values, []string{"storage$docs"}) {
+		t.Errorf("completed %+v, %v", res, err)
+	}
+}
+
+func TestAChangeInAVaultIsNoChangeOfTheList(t *testing.T) {
+	w := &watcher{}
+	w.compare(t.Context(), nil, []opencloud.Space{{ID: "storage$docs", ETag: "1"}, {ID: "storage$vault", ETag: "1", Vault: true}}, false)
+
+	if want := map[string]string{"storage$docs": "1"}; !maps.Equal(w.roots, want) {
+		t.Errorf("watched %v, want %v", w.roots, want)
 	}
 }

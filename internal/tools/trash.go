@@ -79,7 +79,7 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	)
 
 	if in.Space != "" {
-		sp, err := c.Space(ctx, in.Space)
+		sp, err := files(ctx, c, in.Space)
 		if err != nil {
 			return nil, trash{}, err
 		}
@@ -92,7 +92,8 @@ func (t *tools) listTrash(ctx context.Context, req *mcp.CallToolRequest, in bin)
 	all := []opencloud.Deleted{}
 
 	for _, sp := range spaces {
-		if in.Space == "" && !sp.HasTrash() {
+		// a vault's trash holds encrypted names
+		if in.Space == "" && (!sp.HasTrash() || sp.Vault) {
 			continue
 		}
 

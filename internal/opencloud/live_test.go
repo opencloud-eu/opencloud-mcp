@@ -886,6 +886,11 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Fatalf("shared with %s %+v %v", them.Login, withThem, err)
 	}
 
+	// the sharer's space is none of the recipient's
+	if it, err := other.ItemByID(t.Context(), withThem[i].ItemID); err != nil || it.ID != withThem[i].ItemID || it.SpaceName != "" {
+		t.Errorf("the shared file by its id %+v %v", it, err)
+	}
+
 	for range 2 {
 		if r, err := other.Decline(t.Context(), name); err != nil || r.Accepted {
 			t.Fatalf("declining %+v %v", r, err)
@@ -1291,23 +1296,7 @@ func TestLiveADocumentIsMadeAndOpened(t *testing.T) {
 func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 	c, _, _ := live(t)
 
-	var caps struct {
-		OCS struct {
-			Data struct {
-				Capabilities struct {
-					Files struct {
-						FullTextSearch bool `json:"full_text_search"`
-					} `json:"files"`
-				} `json:"capabilities"`
-			} `json:"data"`
-		} `json:"ocs"`
-	}
-
-	if _, err := c.getJSON(t.Context(), c.base+"/ocs/v1.php/cloud/capabilities?format=json", &caps); err != nil {
-		t.Fatal(err)
-	}
-
-	if !caps.OCS.Data.Capabilities.Files.FullTextSearch {
+	if !searchesText(t, c) {
 		t.Skip("needs: opencloud with content extraction, like the demo's tika")
 	}
 
@@ -1349,5 +1338,501 @@ func TestLiveTheTextOfADocumentIsFound(t *testing.T) {
 		}
 
 		time.Sleep(time.Second)
+	}
+}
+
+// searchesText tells whether OpenCloud offers full-text search, which it does with a content
+// extractor like the demo's Tika
+func searchesText(t *testing.T, c *Client) bool {
+	t.Helper()
+
+	var caps struct {
+		OCS struct {
+			Data struct {
+				Capabilities struct {
+					Files struct {
+						FullTextSearch bool `json:"full_text_search"`
+					} `json:"files"`
+				} `json:"capabilities"`
+			} `json:"data"`
+		} `json:"ocs"`
+	}
+
+	if _, err := c.getJSON(t.Context(), c.base+"/ocs/v1.php/cloud/capabilities?format=json", &caps); err != nil {
+		t.Fatal(err)
+	}
+
+	return caps.OCS.Data.Capabilities.Files.FullTextSearch
+}
+
+func TestLiveAFolderSharedWithThePeerIsWorkedIn(t *testing.T) {
+	c, cloud, _ := live(t)
+	sharedFolderIsWorkedIn(t, c, peer(t, cloud), searchesText(t, c))
+}
+
+func TestLiveASharedFolderIsFoundByItsNameAndSearchedIn(t *testing.T) {
+	c, cloud, _ := live(t)
+	other := peer(t, cloud)
+	ctx := t.Context()
+
+	if !hasGraphSearch(t, other) {
+		t.Skip("needs: an opencloud with LibreGraph's search")
+	}
+
+	them, err := other.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spaces, err := c.Spaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personal := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.Type == "personal" })]
+	name := fmt.Sprintf("opencloud-mcp-found-%d", time.Now().UnixNano())
+	query := Query{KQL: fmt.Sprintf("name:%q", "*"+name+"*"), Size: 10}
+
+	if err := c.Write(ctx, personal, name+"/sub/"+name+".md", []byte("# Note")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := c.Delete(context.WithoutCancel(ctx), personal, name); err != nil {
+			t.Errorf("removing %s: %v", name, err)
+		}
+	})
+
+	if _, err := c.Share(ctx, personal, name, []Person{them.Person}, "can edit", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var res Result
+
+	// the share is accepted and the files are indexed in the background
+	for deadline := time.Now().Add(60 * time.Second); len(res.Hits) < 2 && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if res, err = other.Search(ctx, nil, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(res.Hits) != 2 {
+		t.Fatalf("the folder and its file are not found: %+v", res.Hits)
+	}
+
+	if spaces, err = other.Spaces(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mount := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.ID == res.Hits[0].Space })]
+
+	for _, h := range res.Hits {
+		if it, err := other.Item(ctx, mount, h.Path); err != nil || h.Space != mount.ID || it.ID != h.ID || it.Path != h.Path || it.Folder != h.Folder {
+			t.Errorf("the hit %+v is the item %+v %v", h, it, err)
+		}
+	}
+
+	var status struct {
+		Version string `json:"productversion"`
+	}
+
+	if _, err := c.getJSON(ctx, c.base+"/status.php", &status); err != nil {
+		t.Fatal(err)
+	}
+
+	// 9.3.0 takes no share as a scope, opencloud-eu/opencloud#4411 came after it
+	if status.Version == "9.3.0" {
+		return
+	}
+
+	if res, err = other.Search(ctx, &mount, query); err != nil || len(res.Hits) != 1 || res.Hits[0].Path != "sub/"+name+".md" {
+		t.Errorf("in the share %+v %v", res.Hits, err)
+	}
+}
+
+// sharedFolderIsWorkedIn shares a folder below the top of c's personal space with other, which
+// finds it as a mountpoint and reads, writes, lists, looks up, tags and searches in it, and
+// deletes, by the paths below the folder as in a space of its own; it searches the text only
+// where OpenCloud extracts it.
+func sharedFolderIsWorkedIn(t *testing.T, c, other *Client, searchesText bool) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	them, err := other.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spaces, err := c.Spaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personal := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.Type == "personal" })]
+	top := fmt.Sprintf("opencloud-mcp-shared-%d", time.Now().UnixNano())
+	dir := top + "/trip"
+	word := fmt.Sprintf("kingfisher%d", time.Now().UnixNano())
+
+	if err := c.Write(ctx, personal, dir+"/sub/note.md", []byte("# Note "+word)); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := c.Delete(context.WithoutCancel(ctx), personal, top); err != nil {
+			t.Errorf("removing %s: %v", top, err)
+		}
+	})
+
+	if _, err := c.Share(ctx, personal, dir, []Person{them.Person}, "can edit", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mount Space
+
+	// a share is accepted, and its mountpoint listed, in the background
+	for deadline := time.Now().Add(15 * time.Second); mount.ID == "" && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		theirs, err := other.Spaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if i := slices.IndexFunc(theirs, func(s Space) bool { return s.shared != nil && s.shared.path == dir }); i >= 0 {
+			mount = theirs[i]
+		}
+	}
+
+	if mount.ID == "" || mount.Type != "mountpoint" || mount.Name != "trip" || mount.shared.drive != personal.ID {
+		t.Fatalf("%s is no mountpoint of %s: %+v", dir, them.Login, mount)
+	}
+
+	if mount.ETag == "" {
+		t.Error("the mountpoint has no etag")
+	}
+
+	if b, err := other.Read(ctx, mount, "sub/note.md"); err != nil || !strings.Contains(string(b), word) {
+		t.Errorf("reading sub/note.md: %q %v", b, err)
+	}
+
+	if err := other.Write(ctx, mount, "sub/deeper/reply.md", []byte("# Reply")); err != nil {
+		t.Errorf("writing: %v", err)
+	}
+
+	if err := other.MakeFolder(ctx, mount, "made"); err != nil {
+		t.Errorf("making a folder: %v", err)
+	}
+
+	if top, err := other.List(ctx, mount, ""); err != nil || len(top) != 2 {
+		t.Errorf("the top %+v %v", top, err)
+	}
+
+	if sub, err := other.List(ctx, mount, "sub"); err != nil || len(sub) != 2 || !slices.ContainsFunc(sub, func(e Entry) bool { return e.Path == "sub/deeper" && e.Folder }) {
+		t.Errorf("sub %+v %v", sub, err)
+	}
+
+	it, err := other.Item(ctx, mount, "sub/note.md")
+	if err != nil || it.Space != mount.ID || it.SpaceName != "trip" || it.Path != "sub/note.md" {
+		t.Fatalf("sub/note.md %+v %v", it, err)
+	}
+
+	if byID, err := other.ItemByID(ctx, it.ID); err != nil || byID.Space != mount.ID || byID.Path != "sub/note.md" {
+		t.Errorf("sub/note.md by its id %+v %v", byID, err)
+	}
+
+	if top, err := other.Item(ctx, mount, ""); err != nil || top.Space != mount.ID || top.Path != "" || !top.Folder {
+		t.Errorf("the top %+v %v", top, err)
+	}
+
+	if _, err := other.Tag(ctx, mount, "sub/note.md", []string{"shared-live"}); err != nil {
+		t.Errorf("tagging: %v", err)
+	}
+
+	if err := other.Favorite(ctx, mount, "sub/note.md", true); err != nil {
+		t.Errorf("a favorite: %v", err)
+	}
+
+	// the role "can edit" of a share lets see neither versions nor activities, which need ListGrants
+	if _, err := other.Versions(ctx, mount, "sub/note.md"); !errors.Is(err, ErrDenied) {
+		t.Errorf("the versions: %v", err)
+	}
+
+	if _, err := other.Activities(ctx, mount, "", 5); !errors.Is(err, ErrDenied) {
+		t.Errorf("the activities: %v", err)
+	}
+
+	for _, p := range []string{"", "sub/note.md"} {
+		if _, err := other.Permissions(ctx, mount, p); err != nil {
+			t.Errorf("the permissions of %q: %v", p, err)
+		}
+	}
+
+	if _, err := other.Trash(ctx, mount); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "no trash") {
+		t.Errorf("the trash: %v", err)
+	}
+
+	// the text is extracted in the background
+	for deadline := time.Now().Add(60 * time.Second); searchesText; time.Sleep(time.Second) {
+		everywhere, err := other.SearchDAV(ctx, nil, fmt.Sprintf(`content:%q`, word), 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		inMount, err := other.SearchDAV(ctx, &mount, fmt.Sprintf(`content:%q`, word), 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found := func(hits []Hit) bool {
+			return slices.ContainsFunc(hits, func(h Hit) bool { return h.Space == mount.ID && h.Path == "sub/note.md" })
+		}
+
+		if found(everywhere) && found(inMount) {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("sub/note.md is not found: everywhere %+v, in the share %+v", everywhere, inMount)
+		}
+	}
+
+	if err := other.Delete(ctx, mount, "sub/deeper"); err != nil {
+		t.Errorf("deleting: %v", err)
+	}
+
+	if _, err := c.Read(ctx, personal, dir+"/sub/deeper/reply.md"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("what bob deleted is still there: %v", err)
+	}
+}
+
+// vault is a new vault of the user of c, deleted when the test ends.
+func vault(t *testing.T, c *Client) Space {
+	t.Helper()
+
+	name := fmt.Sprintf("opencloud-mcp-vault-%d", time.Now().UnixNano())
+
+	// a vault is made by the web app, which sends the content type with the new project space
+	var made struct {
+		ID string `json:"id"`
+	}
+
+	_, err := c.graphDo(t.Context(), http.MethodPost, c.base+"/graph/v1.0/drives", map[string]string{
+		"name": name, "driveType": "project", "@libre.graph.contentType": vaultType,
+	}, &made)
+	if errors.Is(err, ErrDenied) {
+		t.Skipf("needs: a user who may create spaces, like the demo's alice (%v)", err)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		// t.Context is done by the time a cleanup runs
+		ctx := context.Background()
+		sp := Space{ID: made.ID, Name: name}
+
+		err := c.DisableSpace(ctx, sp)
+		if err == nil {
+			sp.Disabled = true
+			err = c.DeleteSpace(ctx, sp)
+		}
+
+		if err != nil {
+			t.Errorf("removing the vault %s: %v", name, err)
+		}
+	})
+
+	sp, err := c.Space(t.Context(), made.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !sp.Vault {
+		t.Skip("needs: vaults enabled")
+	}
+
+	return sp
+}
+
+func TestLiveAVaultIsKnown(t *testing.T) {
+	c, _, _ := live(t)
+	sp := vault(t, c)
+	name := sp.Name
+
+	if !errors.Is(sp.Readable(), ErrVault) {
+		t.Errorf("the vault %+v is readable", sp)
+	}
+
+	info, err := c.SpaceInfo(t.Context(), sp)
+	if err != nil || !info.Vault {
+		t.Errorf("its info %+v, %v", info, err)
+	}
+
+	about := "made by the live test"
+	if info, err := c.UpdateSpace(t.Context(), sp, SpaceChange{Description: &about}); err != nil || !info.Vault || info.Description != about {
+		t.Errorf("changed %+v, %v", info, err)
+	}
+
+	spaces, err := c.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personal := spaces[slices.IndexFunc(spaces, func(s Space) bool { return s.Type == "personal" })]
+	// the vault as a client that does not know vaults sees it
+	plain := sp
+	plain.Vault = false
+
+	for s, p := range map[*Space]string{&plain: name + "-1.md", &personal: name + "-2.md"} {
+		if err := c.Write(t.Context(), *s, p, []byte("of the vault test")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Cleanup(func() {
+		if err := c.dav(personal).Remove("/" + name + "-2.md"); err != nil {
+			t.Errorf("removing %s: %v", name, err)
+		}
+	})
+
+	query := fmt.Sprintf(`name:"*%s*"`, name)
+
+	// the search indexes in the background; with both files in the index a limit of one shows which counts
+	for _, s := range []*Space{&plain, &personal} {
+		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
+			hits, err := c.SearchDAV(t.Context(), s, query, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(hits) > 0 {
+				break
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatalf("the file in %s is not found", s.Name)
+			}
+		}
+	}
+
+	if hits, err := c.SearchDAV(t.Context(), nil, query, 1); err != nil || len(hits) != 1 || hits[0].Space != personal.ID {
+		t.Errorf("the search by WebDAV %+v, %v", hits, err)
+	}
+
+	if hasGraphSearch(t, c) {
+		if res, err := c.Search(t.Context(), nil, Query{KQL: query, Size: 1}); err != nil || res.Total != 1 || len(res.Hits) != 1 || res.Hits[0].Space != personal.ID {
+			t.Errorf("the search %+v, %v", res, err)
+		}
+	}
+
+	if _, err := c.CreateLink(t.Context(), plain, name+"-1.md", "view", "Demo-Pass-2026!", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := c.SharedByMe(t.Context()); err != nil || slices.ContainsFunc(out, func(o Outgoing) bool { return o.Space == sp.ID }) {
+		t.Errorf("shared by me %+v, %v", out, err)
+	}
+}
+
+func TestLiveWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
+	c, cloud, _ := live(t)
+	other := peer(t, cloud)
+
+	them, err := other.Me(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sp := vault(t, c)
+
+	// names as the web app writes them
+	const folder, note = "n37q0p64n20e0pm73ivhp2q0tg", "dbse5bjp50gf1b1io0qc4pfjjc"
+
+	if err := c.Write(t.Context(), sp, folder+"/"+folder+"/"+note, []byte("of the vault test")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range []string{folder, folder + "/" + folder, folder + "/" + folder + "/" + note} {
+		it, err := c.Item(t.Context(), sp, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.Share(t.Context(), sp, p, []Person{them.Person}, "Can view", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := other.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrVault) {
+			t.Errorf("%s by id: %v", p, err)
+		}
+
+		withThem, err := other.SharedWithMe(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		i := slices.IndexFunc(withThem, func(r Received) bool { return r.ItemID == it.ID })
+		if i < 0 {
+			t.Fatalf("%s is not among the shares %+v", p, withThem)
+		}
+
+		if !withThem[i].Accepted {
+			if _, err := other.Accept(t.Context(), withThem[i].ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// the drive of a share carries the id of its space
+	_, id, _ := strings.Cut(sp.ID, "$")
+
+	spaces, err := other.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := 0
+
+	for _, s := range spaces {
+		if s.Type != "mountpoint" || !strings.Contains(s.ID, id) {
+			continue
+		}
+
+		found++
+
+		if !s.Vault {
+			t.Errorf("the drive %+v is not known as a vault's", s)
+		}
+	}
+
+	if found != 3 {
+		t.Errorf("%d drives of the shares, want 3: %+v", found, spaces)
+	}
+
+	plain := sp
+	plain.Vault = false
+
+	// the search indexes in the background
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
+		hits, err := c.SearchDAV(t.Context(), &plain, "name:"+note, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(hits) > 0 {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the file is not found")
+		}
+	}
+
+	if hits, err := other.SearchDAV(t.Context(), nil, "name:"+note, 5); err != nil || len(hits) != 0 {
+		t.Errorf("the search by WebDAV %+v, %v", hits, err)
+	}
+
+	if hasGraphSearch(t, other) {
+		if res, err := other.Search(t.Context(), nil, Query{KQL: "name:" + note, Size: 5}); err != nil || res.Total != 0 || len(res.Hits) != 0 {
+			t.Errorf("the search %+v, %v", res, err)
+		}
 	}
 }

@@ -53,8 +53,11 @@ func (c *Cloud) notify(user, subject, message, object string) {
 	})
 }
 
-// notices answers LibreGraph's activities and OCS's notifications; false for any other path.
-func (c *Cloud) noticed(w http.ResponseWriter, r *http.Request, user string) bool {
+// notices answers LibreGraph's activities and OCS's notifications; false for any other path. The
+// activities of an item in one of the spaces shared, a folder of which others share with the user,
+// are refused: OpenCloud 9.2.0 shows them only to who may see the shares, which a share to edit
+// does not let.
+func (c *Cloud) noticed(w http.ResponseWriter, r *http.Request, user string, shared []*space) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -71,6 +74,12 @@ func (c *Cloud) noticed(w http.ResponseWriter, r *http.Request, user string) boo
 			case "limit":
 				fmt.Sscan(v, &limit) //nolint:errcheck // a broken limit is none
 			}
+		}
+
+		if _, _, ok := byID(shared, id); ok {
+			w.WriteHeader(http.StatusForbidden)
+
+			return true
 		}
 
 		all := slices.Clone(c.activities[id])

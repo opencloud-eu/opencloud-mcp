@@ -166,6 +166,10 @@ func (t *tools) listSpaces(ctx context.Context, req *mcp.CallToolRequest, _ stru
 			state = ", disabled"
 		}
 
+		if s.Vault {
+			state += ", a vault: encrypted, its files out of reach"
+		}
+
 		fmt.Fprintf(&b, "%s (%s%s, id %s)\n", s.Name, s.Type, state, s.ID)
 	}
 
@@ -177,7 +181,7 @@ func (t *tools) listSpaces(ctx context.Context, req *mcp.CallToolRequest, _ stru
 }
 
 func (t *tools) getSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, opencloud.SpaceInfo{}, err
 	}
@@ -198,6 +202,10 @@ func spaceInfo(sp opencloud.SpaceInfo) string {
 
 	if sp.Disabled {
 		b.WriteString("disabled: its members have no access until restore_space\n")
+	}
+
+	if sp.Vault {
+		b.WriteString("a vault: encrypted end to end, only OpenCloud's web app opens its files\n")
 	}
 
 	if sp.Description != "" {
@@ -248,7 +256,7 @@ func (t *tools) updateSpace(ctx context.Context, req *mcp.CallToolRequest, in ed
 		return nil, opencloud.SpaceInfo{}, fmt.Errorf("a quota is a number of bytes, not %d", in.Quota)
 	}
 
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, opencloud.SpaceInfo{}, err
 	}
@@ -277,7 +285,7 @@ func (t *tools) updateSpace(ctx context.Context, req *mcp.CallToolRequest, in ed
 }
 
 func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, opencloud.SpaceInfo{}, err
 	}
@@ -292,7 +300,7 @@ func (t *tools) disableSpace(ctx context.Context, req *mcp.CallToolRequest, in s
 }
 
 func (t *tools) restoreSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, opencloud.SpaceInfo, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, opencloud.SpaceInfo{}, err
 	}
@@ -320,7 +328,7 @@ func (t *tools) spaceShown(ctx context.Context, c *opencloud.Client, sp openclou
 }
 
 func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, any, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -333,7 +341,7 @@ func (t *tools) deleteSpace(ctx context.Context, req *mcp.CallToolRequest, in sp
 }
 
 func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, in space) (*mcp.CallToolResult, access, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, access{}, err
 	}
@@ -347,7 +355,7 @@ func (t *tools) listSpaceMembers(ctx context.Context, req *mcp.CallToolRequest, 
 }
 
 func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in member) (*mcp.CallToolResult, access, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, access{}, err
 	}
@@ -356,7 +364,7 @@ func (t *tools) addSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in
 }
 
 func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in membership) (*mcp.CallToolResult, access, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, access{}, err
 	}
@@ -365,7 +373,7 @@ func (t *tools) updateSpaceMember(ctx context.Context, req *mcp.CallToolRequest,
 }
 
 func (t *tools) removeSpaceMember(ctx context.Context, req *mcp.CallToolRequest, in revocation) (*mcp.CallToolResult, access, error) {
-	c, sp, _, err := t.at(ctx, req, in.Space, "")
+	c, sp, err := t.space(ctx, req, in.Space)
 	if err != nil {
 		return nil, access{}, err
 	}

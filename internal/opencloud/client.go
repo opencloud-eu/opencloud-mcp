@@ -5,7 +5,9 @@ package opencloud
 
 import (
 	"context"
+	"crypto/aes"
 	"crypto/tls"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +64,67 @@ type Space struct {
 	Disabled bool `json:"disabled,omitempty"`
 	// web is the address of the web UI in the space's own link, see Client.Web
 	web string
+	// Vault is a project space the web app encrypts end to end, or what is shared of one: its
+	// names and contents reach this server encrypted, see Readable.
+	Vault bool `json:"vault,omitempty"`
+	// shared is the folder a mountpoint, a folder others share with the user, shows; nil in any
+	// other space
+	shared *sharedFolder
+}
+
+// sharedFolder is a shared folder in its owner's space.
+type sharedFolder struct {
+	// drive is the owner's space, id the folder's, path the folder's path there
+	drive, id, path string
+}
+
+// space is the drive as a Space.
+func space(d libregraph.Drive) Space {
+	root := d.GetRoot()
+	deleted := root.GetDeleted()
+	web, _, _ := strings.Cut(d.GetWebUrl(), "/f/")
+	sp := Space{
+		ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
+		Disabled: deleted.GetState() == "trashed", Vault: d.GetLibreGraphContentType() == vaultType, web: web,
+	}
+
+	// a mountpoint's root has no etag, the shared folder's has
+	if r, ok := root.GetRemoteItemOk(); ok && sp.Type == "mountpoint" {
+		drive, _, _ := strings.Cut(r.GetId(), "!")
+		sp.shared = &sharedFolder{drive: drive, id: r.GetId(), path: strings.Trim(r.GetPath(), "/")}
+
+		if sp.ETag == "" {
+			sp.ETag = r.GetETag()
+		}
+
+		// the mountpoint may be named "<name> (1)", its remote item keeps the name
+		sp.Vault = strings.HasPrefix(r.GetDriveAlias(), "project/") && encrypted(r.GetName())
+	}
+
+	return sp
+}
+
+// vaultType is the content type OpenCloud gives a vault's drive.
+const vaultType = "application/vnd.opencloud.vault"
+
+// vaultNames is how the web app writes the encrypted names of a vault, as rclone's crypt does.
+var vaultNames = base32.NewEncoding("0123456789abcdefghijklmnopqrstuv").WithPadding(base32.NoPadding)
+
+// encrypted reports whether name has the shape of a vault's names, whole AES blocks in vaultNames.
+// It is all a share tells of its vault: OpenCloud gives the recipient no content type.
+func encrypted(name string) bool {
+	b, err := vaultNames.DecodeString(name)
+
+	return err == nil && len(b) > 0 && len(b)%aes.BlockSize == 0 && vaultNames.EncodeToString(b) == name
+}
+
+// Readable is nil for a space whose files the tools can work with, an ErrVault for a vault.
+func (s Space) Readable() error {
+	if s.Vault {
+		return fail(ErrVault, "the space %s is a vault, encrypted end to end: only OpenCloud's web app opens it with its password, this server sees its names and contents encrypted", s.Name)
+	}
+
+	return nil
 }
 
 // HasTrash reports whether the space has a trash of its own; the Shares space and a share received
@@ -301,7 +364,8 @@ func (c *Client) Write(_ context.Context, sp Space, p string, data []byte) error
 
 // dav is a WebDAV client of the space; the transport signs every request in.
 func (c *Client) dav(sp Space) *gowebdav.Client {
-	dav := gowebdav.NewAuthClient(c.spaceURL(sp), gowebdav.NewEmptyAuth())
+	// gowebdav escapes the path segments of its root itself, the "!" of a mountpoint's id among them
+	dav := gowebdav.NewAuthClient(c.base+"/dav/spaces/"+sp.ID, gowebdav.NewEmptyAuth())
 	dav.SetTransport(c.http.Transport)
 	dav.SetTimeout(c.http.Timeout)
 

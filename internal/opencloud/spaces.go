@@ -99,6 +99,10 @@ func (c *Client) UpdateSpace(ctx context.Context, sp Space, ch SpaceChange) (Spa
 			continue
 		}
 
+		if err := sp.Readable(); err != nil {
+			return SpaceInfo{}, err
+		}
+
 		p, err := filePath(*f.p)
 		if err != nil {
 			return SpaceInfo{}, err
@@ -174,16 +178,7 @@ func (c *Client) DeleteSpace(ctx context.Context, sp Space) error {
 
 // info is the drive as a SpaceInfo; sp fills in what the drive leaves out.
 func info(d libregraph.Drive, sp Space) SpaceInfo {
-	root := d.GetRoot()
-	deleted := root.GetDeleted()
-	web, _, _ := strings.Cut(d.GetWebUrl(), "/f/")
-	out := SpaceInfo{
-		Space: Space{
-			ID: d.GetId(), Name: d.GetName(), Type: d.GetDriveType(), Description: d.GetDescription(), ETag: root.GetETag(),
-			Disabled: deleted.GetState() == "trashed", web: web,
-		},
-		Link: d.GetWebUrl(),
-	}
+	out := SpaceInfo{Space: space(d), Link: d.GetWebUrl()}
 
 	if out.ID == "" {
 		out.Space = sp
@@ -191,6 +186,11 @@ func info(d libregraph.Drive, sp Space) SpaceInfo {
 
 	if q := d.Quota; q != nil {
 		out.Quota = &Quota{Total: q.GetTotal(), Used: q.GetUsed(), Remaining: q.GetRemaining(), State: q.GetState()}
+	}
+
+	// a vault's paths are encrypted
+	if out.Vault {
+		return out
 	}
 
 	for _, s := range d.Special {
