@@ -81,7 +81,19 @@ func (c *Client) ItemByID(ctx context.Context, id string) (Item, error) {
 		return Item{}, err
 	}
 
-	return described(it, spaces), nil
+	out := described(it, spaces)
+	ref := it.GetParentReference()
+
+	if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == out.Space }); i >= 0 {
+		if err := spaces[i].Readable(); err != nil {
+			return Item{}, err
+		}
+	} else if ref.GetDriveType() == "project" && encrypted(it.GetName()) {
+		// the space of a received share is not listed and answers 404
+		return Item{}, fail(ErrVault, "%s is shared from a vault, encrypted end to end: only OpenCloud's web app opens it, this server sees its name and contents encrypted", id)
+	}
+
+	return out, nil
 }
 
 // described is the drive item as an Item of one of the spaces.

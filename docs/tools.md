@@ -40,6 +40,16 @@ it there, like a viewer writing.
 | `update_space_member` | changes | Graph | role or expiry of a member                                                         |
 | `remove_space_member` | changes | Graph | takes a member's access away                                                       |
 
+A vault, a project space OpenCloud's web app encrypts end to end, is listed with `vault` set, and
+the tools of this section work on it, except for its readme and image. Its names and contents reach
+the server only encrypted, the key stays in the browser, so every tool that reads or changes its
+files refuses it and says so; the search across all spaces, the trash across all spaces,
+`list_shared_by_me` and the resources leave it out. OpenCloud does not tell a user who is no member
+of the vault that a file or folder shared with them is from one, so the server knows it by the
+shape of its encrypted name and treats it the same; a plain item shared from a project space whose
+name happens to have that shape is refused too. `list_shared_with_me` and the notifications still show
+the encrypted name.
+
 ## Files and folders
 
 | Tool              | Kind    | API    | What it does                                                                                         |
@@ -146,6 +156,8 @@ On purpose, no tool for:
 - binary files: a model writes text; an upload from a URL would let the server fetch from anywhere
 - shortcuts, duplicating a space, a space from chosen files: a model does them with `write_file`,
   `create_space` and `copy_item`
+- the files of a vault: decrypting them would take the vault's password, which would end its
+  encryption end to end
 
 ## Resources
 
@@ -156,8 +168,8 @@ opencloud:///spaces/<space id>/<path>
 ```
 
 each segment path-escaped, also served as the template `opencloud:///spaces/{space}/{+path}`.
-The template completes (`completion/complete`): `space` to the ids of the spaces whose name or id
-starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
+The template completes (`completion/complete`): `space` to the ids of the spaces, vaults aside,
+whose name or id starts with what is typed, `path` to the documents and folders, a folder with a trailing `/`, in
 the folder up to the typed path's last `/`.
 
 - `resources/list` gives the documents of one space per page; the cursor names the next space.

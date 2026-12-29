@@ -25,12 +25,16 @@ func (s *space) driveJSON() map[string]any {
 	}
 
 	d := map[string]any{
-		"id": s.id, keyName: s.name, "driveType": s.kind, "root": root,
+		"id": s.id, keyName: s.name, keyDriveType: s.kind, "root": root,
 		keyWebURL: "https://cloud.example.com/f/" + url.PathEscape(s.id),
 	}
 
 	if s.description != "" {
 		d["description"] = s.description
+	}
+
+	if s.vault {
+		d["@libre.graph.contentType"] = "application/vnd.opencloud.vault"
 	}
 
 	if s.quota > 0 {

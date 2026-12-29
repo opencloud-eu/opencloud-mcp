@@ -79,6 +79,7 @@ type space struct {
 	description   string
 	quota         int64
 	disabled      bool
+	vault         bool
 	readme, image string
 }
 
@@ -134,6 +135,22 @@ func (c *Cloud) SpaceOf(owner, id, name, kind string, files map[string]string) e
 	}})
 
 	return nil
+}
+
+// Vault makes the space id a vault, a project space the web app encrypts end to end.
+func (c *Cloud) Vault(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, s := range c.spaces {
+		if s.id == id {
+			s.vault = true
+
+			return nil
+		}
+	}
+
+	return fmt.Errorf("no space %s", id)
 }
 
 // Put writes the file p into the space id as someone else would, moving the etags up to its root.
@@ -202,13 +219,13 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Path == "/graph/v1.0/me/drives" {
-		c.drives(w, mine)
+		c.drives(w, mine, user)
 
 		return
 	}
 
 	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/graph/v1.0/drives/"); ok && r.Method == http.MethodGet {
-		c.lookup(w, r, mine, rest)
+		c.lookup(w, r, append(mine, c.received(user, rest)...), rest)
 
 		return
 	}
@@ -474,13 +491,15 @@ func (s *space) etag(p string) int64 {
 	return 1
 }
 
-func (c *Cloud) drives(w http.ResponseWriter, spaces []*space) {
+func (c *Cloud) drives(w http.ResponseWriter, spaces []*space, user string) {
 	c.mu.Lock()
 
 	drives := make([]map[string]any, 0, len(spaces))
 	for _, s := range spaces {
 		drives = append(drives, s.driveJSON())
 	}
+
+	drives = append(drives, c.mountpoints(user)...)
 	c.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{keyValue: drives})
@@ -660,7 +679,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	}
 
 	if p != "/" {
-		it[keyParent] = map[string]any{keyDriveID: s.id, keyPath: path.Dir(p)}
+		it[keyParent] = map[string]any{keyDriveID: s.id, keyDriveType: s.kind, keyPath: path.Dir(p)}
 	}
 
 	if permissions {
@@ -744,6 +763,8 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 
 		return
 	}
+
+	rep.Search.Pattern, spaces = without(rep.Search.Pattern, spaces)
 
 	c.mu.Lock()
 	c.searches = append(c.searches, rep.Search.Pattern)
@@ -880,7 +901,28 @@ func (c *Cloud) searched(w http.ResponseWriter, r *http.Request, mine []*space) 
 	return true
 }
 
-var scopePattern = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+var (
+	scopePattern   = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+	withoutPattern = regexp.MustCompile(`^\((.*)\)((?: AND NOT rootid:"[^"]+")+)$`)
+)
+
+// without is the pattern before its NOT rootid terms, and the spaces they leave.
+func without(pattern string, spaces []*space) (string, []*space) {
+	g := withoutPattern.FindStringSubmatch(pattern)
+	if g == nil {
+		return pattern, spaces
+	}
+
+	kept := make([]*space, 0, len(spaces))
+
+	for _, s := range spaces {
+		if !strings.Contains(g[2], `"`+s.id+`"`) {
+			kept = append(kept, s)
+		}
+	}
+
+	return g[1], kept
+}
 
 // graphSearch answers LibreGraph's POST /v1beta1/search/query like search does the REPORT: the
 // scope term names the space, the rest is the pattern. The aggregations it serves are what the
@@ -920,6 +962,8 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			}
 		}
 	}
+
+	pattern, spaces = without(pattern, spaces)
 
 	if pattern == "" {
 		graphError(w, http.StatusBadRequest, "the query is empty")

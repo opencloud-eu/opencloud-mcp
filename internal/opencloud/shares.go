@@ -110,6 +110,11 @@ func (c *Client) SharedByMe(ctx context.Context) ([]Outgoing, error) {
 		}
 
 		if i := slices.IndexFunc(spaces, func(s Space) bool { return s.ID == o.Space }); i >= 0 {
+			// a vault's paths are encrypted
+			if spaces[i].Vault {
+				continue
+			}
+
 			o.SpaceName = spaces[i].Name
 		}
 

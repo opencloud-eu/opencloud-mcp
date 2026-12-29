@@ -112,6 +112,11 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 		return Result{}, fail(ErrBadQuery, "the search has no query")
 	}
 
+	spaces, kql, err := c.scope(ctx, sp, kql)
+	if err != nil {
+		return Result{}, err
+	}
+
 	where := "every space"
 	if sp != nil {
 		where = "the space " + sp.Name
@@ -183,14 +188,6 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	out.Total = container.GetTotal()
 	out.More = container.GetMoreResultsAvailable()
 	out.Aggregations = facets(container.Aggregations)
-
-	var spaces []Space
-	if sp != nil {
-		spaces = []Space{*sp}
-	} else if spaces, err = c.Spaces(ctx); err != nil {
-		return Result{}, err
-	}
-
 	out.Hits = make([]Hit, 0, len(container.Hits))
 
 	for _, h := range container.Hits {
@@ -200,6 +197,38 @@ func (c *Client) Search(ctx context.Context, sp *Space, q Query) (Result, error)
 	}
 
 	return out, nil
+}
+
+// scope is the spaces whose hits a search answers, the one of sp or every one that is no vault, and
+// the query that leaves the vaults out, so that their hits, encrypted names, count in no limit,
+// total or aggregation.
+func (c *Client) scope(ctx context.Context, sp *Space, kql string) ([]Space, string, error) {
+	if sp != nil {
+		return []Space{*sp}, kql, sp.Readable()
+	}
+
+	all, err := c.Spaces(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var not strings.Builder
+
+	spaces := make([]Space, 0, len(all))
+
+	for _, s := range all {
+		if s.Vault {
+			fmt.Fprintf(&not, " AND NOT rootid:%q", s.ID)
+		} else {
+			spaces = append(spaces, s)
+		}
+	}
+
+	if not.Len() > 0 {
+		kql = "(" + kql + ")" + not.String()
+	}
+
+	return spaces, kql, nil
 }
 
 // option is the aggregation as LibreGraph takes it: a metric, or buckets with their definition
@@ -406,12 +435,17 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 		return nil, fail(ErrBadQuery, "the search has no query")
 	}
 
+	spaces, kql, err := c.scope(ctx, sp, query)
+	if err != nil {
+		return nil, err
+	}
+
 	var body bytes.Buffer
 	body.WriteString(`<?xml version="1.0" encoding="utf-8"?><oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
 	body.WriteString(`<d:prop><oc:name/><oc:fileid/><d:getcontentlength/><oc:size/><d:resourcetype/><d:getcontenttype/>` +
 		`<d:getlastmodified/><oc:tags/><oc:favorite/><oc:score/><oc:highlights/></d:prop><oc:search><oc:pattern>`)
 
-	if err := xml.EscapeText(&body, []byte(query)); err != nil {
+	if err := xml.EscapeText(&body, []byte(kql)); err != nil {
 		return nil, fmt.Errorf("writing the search: %w", err)
 	}
 
@@ -450,13 +484,6 @@ func (c *Client) SearchDAV(ctx context.Context, sp *Space, query string, limit i
 	var ms multistatus
 	if err := xml.NewDecoder(io.LimitReader(resp.Body, MaxRead)).Decode(&ms); err != nil {
 		return nil, fmt.Errorf("reading the search's answer: %w", err)
-	}
-
-	var spaces []Space
-	if sp != nil {
-		spaces = []Space{*sp}
-	} else if spaces, err = c.Spaces(ctx); err != nil {
-		return nil, err
 	}
 
 	hits := make([]Hit, 0, len(ms.Responses))
