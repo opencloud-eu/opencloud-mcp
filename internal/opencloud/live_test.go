@@ -199,6 +199,33 @@ func TestLiveAProjectSpaceIsListed(t *testing.T) {
 	}
 }
 
+// A search finds a space by its name too, as the top of that space.
+func TestLiveAProjectSpaceIsFoundByItsName(t *testing.T) {
+	c, _, _ := live(t)
+
+	sp, err := c.Space(t.Context(), "Handbook")
+	if errors.Is(err, ErrSpaceNotFound) {
+		t.Skip("needs: the project space Handbook of the compose seed")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+
+	itself := func(h Hit) bool { return h.Space == sp.ID && h.Path == "" && h.Folder }
+	query := `name:"Handbook"`
+
+	if hits, err := c.SearchDAV(t.Context(), nil, query, 50); err != nil || !slices.ContainsFunc(hits, itself) {
+		t.Errorf("by WebDAV %+v %v", hits, err)
+	}
+
+	if !hasGraphSearch(t, c) {
+		return
+	}
+
+	if res, err := c.Search(t.Context(), nil, Query{KQL: query, Size: 50}); err != nil || !slices.ContainsFunc(res.Hits, itself) {
+		t.Errorf("found %+v %v", res.Hits, err)
+	}
+}
+
 // The filters of a search find over WebDAV what OpenCloud's parity report says they find.
 func TestLiveTheFiltersFindWhatTheyName(t *testing.T) {
 	c, _, _ := live(t)
@@ -1320,6 +1347,16 @@ func TestLiveASharedFolderIsFoundByItsNameAndSearchedIn(t *testing.T) {
 		if it, err := other.Item(ctx, mount, h.Path); err != nil || h.Space != mount.ID || it.ID != h.ID || it.Path != h.Path || it.Folder != h.Folder {
 			t.Errorf("the hit %+v is the item %+v %v", h, it, err)
 		}
+	}
+
+	byDAV, err := other.SearchDAV(ctx, nil, query.KQL, 10)
+	if err != nil || len(byDAV) != 2 || !slices.ContainsFunc(byDAV, func(h Hit) bool { return h.Space == mount.ID && h.Path == "" && h.Folder }) {
+		t.Errorf("by WebDAV %+v %v", byDAV, err)
+	}
+
+	// the folder itself is a hit too, outside of what is searched
+	if byDAV, err = other.SearchDAV(ctx, &mount, query.KQL, 1); err != nil || len(byDAV) != 1 || byDAV[0].Path != "sub/"+name+".md" {
+		t.Errorf("in the share by WebDAV %+v %v", byDAV, err)
 	}
 
 	var status struct {

@@ -273,13 +273,22 @@ func TestASearchResultOfAnotherSpaceIsDropped(t *testing.T) {
 		"/remote.php/dav/spaces/" + driveID + "/a%20b.md":                  "a b.md",
 		"/dav/spaces/" + strings.ReplaceAll(driveID, "$", "%24") + "/x.md": "x.md",
 		"/dav/spaces/" + driveID + "!node/y.md":                            "y.md",
-		"/dav/spaces/other$space/z.md":                                     "",
-		"/dav/spaces/" + driveID:                                           "",
-		"/dav/spaces/" + driveID + "/../other/z.md":                        "",
+		// the space itself
+		"/dav/spaces/" + driveID: "",
 	} {
-		got, ok := inSpace(href, Space{ID: driveID})
-		if got != want || ok != (want != "") {
+		if got, ok := inSpace(href, Space{ID: driveID}); got != want || !ok {
 			t.Errorf("%s: %q %v", href, got, ok)
+		}
+	}
+
+	for _, href := range []string{
+		"/dav/spaces/other$space/z.md",
+		"/dav/spaces/other$space",
+		"/dav/spaces/" + driveID + "!node",
+		"/dav/spaces/" + driveID + "/../other/z.md",
+	} {
+		if got, ok := inSpace(href, Space{ID: driveID}); ok {
+			t.Errorf("%s: %q", href, got)
 		}
 	}
 }
@@ -316,16 +325,70 @@ func TestASearchResultInASharedFolderIsTheMountpoints(t *testing.T) {
 	mount := Space{ID: "a0ca$a0ca!f394:eaaa:3d40", Type: "mountpoint", shared: &sharedFolder{drive: "f394$eaaa", id: "f394$eaaa!fa48", path: "trip"}}
 
 	for href, want := range map[string]string{
-		"/dav/spaces/a0ca%21f394:eaaa:3d40/plan.md":    "plan.md",
-		"/dav/spaces/a0ca!f394:eaaa:3d40/sub/note.md":  "sub/note.md",
-		"/dav/spaces/a0ca!f394:eaaa:9999/plan.md":      "",
-		"/dav/spaces/a0ca$a0ca!f394:eaaa:3d40/plan.md": "",
-		"/dav/spaces/f394$eaaa/trip/plan.md":           "",
+		"/dav/spaces/a0ca%21f394:eaaa:3d40/plan.md":   "plan.md",
+		"/dav/spaces/a0ca!f394:eaaa:3d40/sub/note.md": "sub/note.md",
+		// the shared folder itself
+		"/dav/spaces/a0ca%21f394:eaaa:3d40": "",
 	} {
-		got, ok := inSpace(href, mount)
-		if got != want || ok != (want != "") {
+		if got, ok := inSpace(href, mount); got != want || !ok {
 			t.Errorf("%s: %q %v", href, got, ok)
 		}
+	}
+
+	for _, href := range []string{
+		"/dav/spaces/a0ca!f394:eaaa:9999/plan.md",
+		"/dav/spaces/a0ca!f394:eaaa:9999",
+		"/dav/spaces/a0ca$a0ca!f394:eaaa:3d40/plan.md",
+		"/dav/spaces/f394$eaaa/trip/plan.md",
+	} {
+		if got, ok := inSpace(href, mount); ok {
+			t.Errorf("%s: %q", href, got)
+		}
+	}
+}
+
+// What is found elsewhere takes no place in the limit of a WebDAV search in a shared folder.
+func TestASearchInASharedFolderCountsOnlyItsHits(t *testing.T) {
+	fake, url := cloud(t)
+	fake.Account("bob", "bob-"+token)
+
+	c := client(t, url, token)
+	sp := Space{ID: driveID, Name: "Docs"}
+
+	server, err := New(Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob, err := server.AppToken("bob", Secret("bob-"+token))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	them, err := bob.Me(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the fake walks the mountpoints in their order, so the hits of the first come first
+	for _, dir := range []string{"first", `the "second" (2)`} {
+		if err := c.Write(t.Context(), sp, dir+"/plan.md", []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := c.Share(t.Context(), sp, dir, []Person{them.Person}, "can edit", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mount, err := bob.Space(t.Context(), `the "second" (2)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hits, err := bob.SearchDAV(t.Context(), &mount, `name:"*plan*"`, 1)
+	if err != nil || len(hits) != 1 || hits[0].Space != mount.ID || hits[0].Path != "plan.md" {
+		t.Errorf("found %+v, %v", hits, err)
 	}
 }
 
@@ -333,12 +396,15 @@ func TestASearchResultInASharedFolderIsTheMountpoints(t *testing.T) {
 func TestAnItemOfASharedFolderIsPlacedInTheMountpoint(t *testing.T) {
 	mount := Space{ID: "a0ca$a0ca!f394:eaaa:3d40", Name: "trip", Type: "mountpoint", shared: &sharedFolder{drive: "f394$eaaa", id: "f394$eaaa!fa48", path: "trip"}}
 	spaces := []Space{{ID: driveID, Name: "Docs"}, mount}
+	_, node, _ := strings.Cut(driveID, "$")
 
 	for _, c := range []struct {
 		drive, p, id, space, want string
 		ok                        bool
 	}{
 		{driveID, "a.md", "x", driveID, "a.md", true},
+		// a search names a space itself by its name in the space
+		{driveID, "Docs", driveID + "!" + node, driveID, "", true},
 		{"f394$eaaa", "trip/sub/note.md", "y", mount.ID, "sub/note.md", true},
 		{"f394$eaaa", "trip", "f394$eaaa!fa48", mount.ID, "", true},
 		{"a0ca$a0ca", "", mount.ID, mount.ID, "", true},

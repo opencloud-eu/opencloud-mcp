@@ -805,6 +805,7 @@ func (c *Cloud) search(w http.ResponseWriter, r *http.Request, spaces []*space) 
 		return
 	}
 
+	rep.Search.Pattern, spaces = within(rep.Search.Pattern, spaces)
 	rep.Search.Pattern, spaces = without(rep.Search.Pattern, spaces)
 
 	c.mu.Lock()
@@ -945,8 +946,24 @@ func (c *Cloud) searched(w http.ResponseWriter, r *http.Request, mine []*space) 
 
 var (
 	scopePattern   = regexp.MustCompile(`^scope:"([^"]+)" AND \((.*)\)$`)
+	withinPattern  = regexp.MustCompile(`^rootid:"([^"]+)" AND path:"\./([^"]+)/\*" AND \((.*)\)$`)
 	withoutPattern = regexp.MustCompile(`^\((.*)\)((?: AND NOT rootid:"[^"]+")+)$`)
 )
+
+// within is the pattern behind its rootid and path terms, and the mountpoints of the folder they name.
+func within(pattern string, spaces []*space) (string, []*space) {
+	g := withinPattern.FindStringSubmatch(pattern)
+	if g == nil {
+		return pattern, spaces
+	}
+
+	return g[3], slices.DeleteFunc(slices.Clone(spaces), func(s *space) bool {
+		// OpenCloud takes the wildcard ? in a path too
+		same, err := path.Match("/"+g[2], s.dir)
+
+		return err != nil || !same || s.base == nil || s.base.id != g[1]
+	})
+}
 
 // without is the pattern before its NOT rootid terms, and the spaces they leave.
 func without(pattern string, spaces []*space) (string, []*space) {
