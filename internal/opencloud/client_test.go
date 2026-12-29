@@ -929,6 +929,59 @@ func TestWhatIsReceivedOfAVaultIsKnownByItsName(t *testing.T) {
 	}
 }
 
+// what no listed space holds may be of a vault, whatever its name
+func TestAnItemOfADeclinedShareIsRefused(t *testing.T) {
+	fake, url := cloud(t)
+	fake.Account("bob", token)
+
+	if err := fake.SpaceOf("bob", "storage$plans", "Plans", "project", map[string]string{"/trip/plan.md": "plain"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := client(t, url, token)
+
+	instance, err := New(Config{URL: url})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob, err := instance.AppToken("bob", token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alice, err := c.Me(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sp, err := bob.Space(t.Context(), "Plans")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	it, err := bob.Item(t.Context(), sp, "trip/plan.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := bob.Share(t.Context(), sp, "trip", []Person{alice.Person}, "Can view", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := c.ItemByID(t.Context(), it.ID); err != nil || got.SpaceName != "trip" || got.Path != "plan.md" {
+		t.Errorf("of the accepted share %+v %v", got, err)
+	}
+
+	if _, err := c.Decline(t.Context(), "trip"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := c.ItemByID(t.Context(), it.ID); !errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "once the share is accepted") {
+		t.Errorf("of the declined share %+v %v", got, err)
+	}
+}
+
 func TestTheNamesOfAVaultHaveTheirShape(t *testing.T) {
 	for name, want := range map[string]bool{
 		"dbse5bjp50gf1b1io0qc4pfjjc":                             true,
