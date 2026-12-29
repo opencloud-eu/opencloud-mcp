@@ -659,6 +659,8 @@ func (c *Cloud) lookup(w http.ResponseWriter, r *http.Request, mine, reach []*sp
 // types are the MIME types OpenCloud gives the files of the tests, the same on every machine
 var types = map[string]string{".md": "text/markdown", ".txt": "text/plain", ".png": "image/png", ".pdf": "application/pdf"}
 
+func mimeType(p string) string { return cmp.Or(types[path.Ext(p)], "application/octet-stream") }
+
 // located is the space and path an escaped drive path of LibreGraph names, {id}/root:/<path>[:]
 // or {id}/items/{item id}[:/<path>[:]], and whether it asks for the children with :/children or
 // /children. A mountpoint's items are those of the shared folder's space, and as in OpenCloud
@@ -743,7 +745,7 @@ func (c *Cloud) item(s *space, p string, info fs.FileInfo, permissions bool) map
 	case info.IsDir():
 		it["folder"] = map[string]any{}
 	default:
-		it["file"] = map[string]any{keyMIMEType: cmp.Or(types[path.Ext(p)], "application/octet-stream")}
+		it["file"] = map[string]any{keyMIMEType: mimeType(p)}
 	}
 
 	if p != "/" {
@@ -1044,8 +1046,7 @@ func without(pattern string, spaces []*space) (string, []*space) {
 }
 
 // graphSearch answers LibreGraph's POST /v1beta1/search/query like search does the REPORT: the
-// scope term names the space, the rest is the pattern. The aggregations it serves are what the
-// tests ask for: buckets of "name" by file, with "size" summed below them, and "size" as a metric.
+// scope term names the space, the rest is the pattern.
 func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*space) {
 	var body struct {
 		Requests []struct {
@@ -1085,7 +1086,23 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 		return
 	}
 
-	if why := refused(req.Aggregations); why != "" {
+	if req.From < 0 {
+		graphError(w, http.StatusBadRequest, "from must not be negative")
+
+		return
+	}
+
+	count, depth := shape(req.Aggregations)
+	why := refused(req.Aggregations)
+
+	switch {
+	case count > maxAggregations:
+		why = fmt.Sprintf("a request takes at most %d aggregations, sub-aggregations included", maxAggregations)
+	case depth > maxDepth:
+		why = fmt.Sprintf("aggregations nest at most %d levels deep", maxDepth)
+	}
+
+	if why != "" {
 		graphError(w, http.StatusBadRequest, why)
 
 		return
@@ -1136,7 +1153,7 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 			less = func(a, b result) int { return cmp.Compare(a.size, b.size) }
 		default:
 			// a facet's field orders nothing here, the fake's files have none
-			if strings.Contains(by.Name, ".") {
+			if _, ok := facets[by.Name]; ok {
 				continue
 			}
 
@@ -1167,7 +1184,7 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 
 		resource := map[string]any{
 			"id": id, keyName: path.Base(h.path), keySize: h.size,
-			"file":            map[string]any{keyMIMEType: "text/plain"},
+			"file":            map[string]any{keyMIMEType: mimeType(h.path)},
 			"parentReference": map[string]any{"driveId": h.space.id, "path": path.Dir(h.path)},
 		}
 
@@ -1190,78 +1207,6 @@ func (c *Cloud) graphSearch(w http.ResponseWriter, r *http.Request, spaces []*sp
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"value": []any{map[string]any{"hitsContainers": []any{container}}}})
-}
-
-// aggregation is a LibreGraph aggregationOption as the fake reads it.
-type aggregation struct {
-	Field  string `json:"field"`
-	Metric *struct {
-		Kind string `json:"kind"`
-	} `json:"@libre.graph.metricDefinition"`
-	Buckets *struct {
-		Ranges []json.RawMessage `json:"ranges"`
-	} `json:"bucketDefinition"`
-	Sub []aggregation `json:"@libre.graph.subAggregations"`
-}
-
-// refused is why Graph refuses the aggregations, empty when it takes them: a field is spelled like
-// the driveItem's property or is a facet's, and a date field is aggregated by ranges only.
-func refused(aggs []aggregation) string {
-	for _, a := range aggs {
-		switch a.Field {
-		case keyName, keySize, keyMIMEType, "@libre.graph.tags":
-		case "lastModifiedDateTime", "photo.takenDateTime":
-			if a.Metric == nil && (a.Buckets == nil || len(a.Buckets.Ranges) == 0) {
-				return fmt.Sprintf("terms aggregation is not supported on date field %q; use bucketDefinition.ranges", a.Field)
-			}
-		default:
-			if !strings.Contains(a.Field, ".") {
-				return fmt.Sprintf("unknown aggregation field %q", a.Field)
-			}
-		}
-
-		if why := refused(a.Sub); why != "" {
-			return why
-		}
-	}
-
-	return ""
-}
-
-// aggregate answers the aggregations over the hits: "name" buckets by file name, "size" sums the
-// sizes; any other field answers no buckets.
-func aggregate(aggs []aggregation, hits []result) []map[string]any {
-	out := make([]map[string]any, 0, len(aggs))
-
-	for _, a := range aggs {
-		if a.Metric != nil {
-			var sum float64
-			for _, h := range hits {
-				sum += float64(h.size)
-			}
-
-			out = append(out, map[string]any{"field": a.Field, "@libre.graph.metric": map[string]any{"kind": a.Metric.Kind, "value": sum}})
-
-			continue
-		}
-
-		buckets := []map[string]any{}
-
-		if a.Field == keyName {
-			for _, h := range hits {
-				b := map[string]any{"key": path.Base(h.path), "count": 1}
-				if len(a.Sub) > 0 {
-					b["@libre.graph.subAggregations"] = aggregate(a.Sub, []result{h})
-				}
-
-				buckets = append(buckets, b)
-			}
-		}
-
-		out = append(out, map[string]any{"field": a.Field, "buckets": buckets})
-	}
-
-	return out
 }
 
 // put writes text to p in mem, creating its folders.
