@@ -886,8 +886,8 @@ func TestLiveAFileIsSharedLinkedAcceptedAndUnshared(t *testing.T) {
 		t.Fatalf("shared with %s %+v %v", them.Login, withThem, err)
 	}
 
-	// the sharer's space is none of the recipient's
-	if it, err := other.ItemByID(t.Context(), withThem[i].ItemID); err != nil || it.ID != withThem[i].ItemID || it.SpaceName != "" {
+	// the recipient sees the file as the top of its mountpoint, not in the sharer's space
+	if it, err := other.ItemByID(t.Context(), withThem[i].ItemID); err != nil || it.ID != withThem[i].ItemID || it.SpaceName != name || it.Path != "" {
 		t.Errorf("the shared file by its id %+v %v", it, err)
 	}
 
