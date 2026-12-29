@@ -14,14 +14,16 @@ import (
 )
 
 var (
-	// ErrNotText is a file that is neither text nor a PDF.
+	// ErrNotText is a file that is neither text nor a PDF or office document.
 	ErrNotText = errors.New("not text")
 	// ErrNotPDF is a PDF the reader cannot open.
 	ErrNotPDF = errors.New("not a readable PDF")
 	// ErrNoText is a PDF without a text layer.
 	ErrNoText = errors.New("a PDF without text")
-	// ErrTooLarge is a PDF with a page that inflates past what a document holds.
-	ErrTooLarge = errors.New("a page too large to read")
+	// ErrNotOffice is an office document the reader cannot open, like one with a password.
+	ErrNotOffice = errors.New("not a readable office document")
+	// ErrTooLarge is a PDF with a page, or an office document, that inflates past what a document holds.
+	ErrTooLarge = errors.New("a page or a document too large to read")
 )
 
 const (
@@ -33,10 +35,15 @@ const (
 	maxChars = 1 << 20
 )
 
-// Text is the text of a file: text as written, the text layer of a PDF.
+// Text is the text of a file: text as written, the text layer of a PDF, an office document as
+// markdown.
 func Text(name string, data []byte) (string, error) {
 	if strings.EqualFold(path.Ext(name), ".pdf") || bytes.HasPrefix(data, []byte("%PDF-")) {
 		return pdfText(data)
+	}
+
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return officeText(data, maxPartBytes)
 	}
 
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))

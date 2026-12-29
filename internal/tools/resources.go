@@ -38,7 +38,7 @@ var template = &mcp.ResourceTemplate{
 	URITemplate: uriPrefix + "{space}/{+path}",
 	Name:        "document",
 	Title:       "A document of an OpenCloud space",
-	Description: "A markdown, text, CSV or PDF document of a space, by the space's id and the document's path in it, read as text.",
+	Description: "A markdown, text, CSV, PDF or office document (docx, xlsx, odt, ods) of a space, by the space's id and the document's path in it, read as text.",
 }
 
 const (
@@ -53,6 +53,10 @@ var types = map[string]struct{ file, text string }{
 	".txt":      {plain, plain},
 	".csv":      {"text/csv", "text/csv"},
 	".pdf":      {"application/pdf", plain},
+	".docx":     {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", plain},
+	".xlsx":     {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", plain},
+	".odt":      {"application/vnd.oasis.opendocument.text", plain},
+	".ods":      {"application/vnd.oasis.opendocument.spreadsheet", plain},
 }
 
 func readable(p string) bool {

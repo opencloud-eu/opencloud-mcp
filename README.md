@@ -28,8 +28,9 @@ A few things to ask:
 
 In detail, the server lets a client:
 
-- **read**: list spaces and folders, read markdown, text, CSV and PDF, open one section of a
-  document by its heading, see previews of images and documents
+- **read**: list spaces and folders, read markdown, text, CSV, PDF and office documents (docx,
+  xlsx, odt, ods), open one section of a document by its heading, see previews of images and
+  documents
 - **search**: OpenCloud's own search by words, folder, tags, type, date, size or KQL; sorted
   by a field, with the audio and photo facets of each hit, and aggregations: the songs per artist
   with the sum of their duration, the photos per month

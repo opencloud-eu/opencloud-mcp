@@ -30,8 +30,9 @@ func (t *tools) fileTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:  "read_file",
 		Title: "Read a file",
-		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
-			"For one section of a markdown document, read_section reads only that. " +
+		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer, " +
+			"a docx or odt as markdown, an xlsx or ods as CSV under a heading per sheet. " +
+			"For one section of a markdown or office document, read_section reads only that. " +
 			"A document past 100000 characters is cut, a markdown one with its outline for read_section." + textInView,
 		Annotations: readOnly("Read a file"),
 		Meta:        withView(browserView),
@@ -40,7 +41,7 @@ func (t *tools) fileTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:  "read_section",
 		Title: "Read a section of a document",
-		Description: "Read one section of a markdown document by its heading, with everything under it down to the next heading " +
+		Description: "Read one section of a markdown or office document by its heading, with everything under it down to the next heading " +
 			"of its level. The exact heading wins, else the first that contains the words." + textInView,
 		Annotations: readOnly("Read a section of a document"),
 		Meta:        withView(browserView),
@@ -630,7 +631,7 @@ func (t *tools) readIn(ctx context.Context, c *opencloud.Client, sp opencloud.Sp
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return reading{}, "", fmt.Errorf("%s is not a text file or PDF", p)
+		return reading{}, "", fmt.Errorf("%s is not a text file, PDF or office document", p)
 	} else if err != nil {
 		return reading{}, "", fmt.Errorf("%s cannot be read as text: %w", p, err)
 	}

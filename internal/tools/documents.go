@@ -15,7 +15,7 @@ func (t *tools) documentTools(s *mcp.Server) {
 	add(t, s, &mcp.Tool{
 		Name:  "list_documents",
 		Title: "List the documents of a space",
-		Description: "List the readable documents of a space (markdown, text, CSV, PDF) as resource links, each with its title, " +
+		Description: "List the readable documents of a space (markdown, text, CSV, PDF, docx, xlsx, odt, ods) as resource links, each with its title, " +
 			"size and last modification, and the etag of the space, which moves with any change in it." + inView,
 		Annotations: readOnly("List the documents of a space"),
 		Meta:        withView(browserView),

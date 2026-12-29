@@ -2694,7 +2694,7 @@
         "readOnlyHint": true,
         "title": "List the documents of a space"
       },
-      "description": "List the readable documents of a space (markdown, text, CSV, PDF) as resource links, each with its title, size and last modification, and the etag of the space, which moves with any change in it. Where the client shows MCP Apps, the user sees the result in a view already: answer on what stands out instead of listing the items again.",
+      "description": "List the readable documents of a space (markdown, text, CSV, PDF, docx, xlsx, odt, ods) as resource links, each with its title, size and last modification, and the etag of the space, which moves with any change in it. Where the client shows MCP Apps, the user sees the result in a view already: answer on what stands out instead of listing the items again.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -5058,7 +5058,7 @@
         "readOnlyHint": true,
         "title": "Read a file"
       },
-      "description": "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. For one section of a markdown document, read_section reads only that. A document past 100000 characters is cut, a markdown one with its outline for read_section. Where the client shows MCP Apps, the user sees the text in a view already: answer what was asked of it instead of repeating it.",
+      "description": "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer, a docx or odt as markdown, an xlsx or ods as CSV under a heading per sheet. For one section of a markdown or office document, read_section reads only that. A document past 100000 characters is cut, a markdown one with its outline for read_section. Where the client shows MCP Apps, the user sees the text in a view already: answer what was asked of it instead of repeating it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -5151,7 +5151,7 @@
         "readOnlyHint": true,
         "title": "Read a section of a document"
       },
-      "description": "Read one section of a markdown document by its heading, with everything under it down to the next heading of its level. The exact heading wins, else the first that contains the words. Where the client shows MCP Apps, the user sees the text in a view already: answer what was asked of it instead of repeating it.",
+      "description": "Read one section of a markdown or office document by its heading, with everything under it down to the next heading of its level. The exact heading wins, else the first that contains the words. Where the client shows MCP Apps, the user sees the text in a view already: answer what was asked of it instead of repeating it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

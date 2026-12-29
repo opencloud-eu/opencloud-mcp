@@ -364,7 +364,7 @@ func TestAFileAndASectionAreRead(t *testing.T) {
 		t.Errorf("other text %q", out)
 	}
 
-	if out, isErr := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "guides/diagram.png"}); !isErr || !strings.Contains(out, "not a text file or PDF") {
+	if out, isErr := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "guides/diagram.png"}); !isErr || !strings.Contains(out, "not a text file, PDF or office document") {
 		t.Errorf("an image %q", out)
 	}
 

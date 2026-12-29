@@ -63,8 +63,8 @@ from a vault. `list_shared_with_me` and the notifications still show the encrypt
 | Tool              | Kind    | API    | What it does                                                                                         |
 | ----------------- | ------- | ------ | ---------------------------------------------------------------------------------------------------- |
 | `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes, types, tags and links                |
-| `read_file`       | reads   | WebDAV | a file as text: markdown, text, CSV as written, a PDF by its text layer                              |
-| `read_section`    | reads   | WebDAV | one section of a markdown document by its heading                                                    |
+| `read_file`       | reads   | WebDAV | a file as text: as written, a PDF by its text layer, an office document as markdown                  |
+| `read_section`    | reads   | WebDAV | one section of a markdown or office document by its heading                                          |
 | `write_file`      | changes | WebDAV | creates a text file with its folders, or replaces one                                                |
 | `get_item`        | reads   | Graph  | a file or folder by path or id, with permissions, tags, favorite, shares, photo details and its link |
 | `create_folder`   | adds    | WebDAV | a folder with the folders above it                                                                   |
@@ -75,6 +75,16 @@ from a vault. `list_shared_with_me` and the notifications still show the encrypt
 | `remove_favorite` | changes | Graph  | unmarks a favorite                                                                                   |
 | `list_favorites`  | reads   | Graph  | the user's favorites, in one space or all                                                            |
 | `preview_image`   | reads   | WebDAV | an image or a document as a picture that fits a box, 512 pixels by default                           |
+
+`read_file` reads office documents without another service, by their content and not their name:
+
+- a `docx` or `odt` as markdown with its headings, lists and tables. Every list has dashes, and
+  headers, footers, footnotes, comments and pictures are left out.
+- an `xlsx` or `ods` as a heading and CSV per sheet, so `read_section` opens a single sheet. Numbers
+  are written plainly and dates as ISO 8601, a formula is its last result, empty rows are left out.
+
+Reading stops after 1 MiB of text, and says so. A document whose XML inflates past 64 MiB is refused,
+as is one with a password. Presentations are not read.
 
 ## Documents and search
 
@@ -172,7 +182,7 @@ On purpose, no tool for:
 
 ## Resources
 
-Every markdown, text, CSV or PDF document is a resource:
+Every markdown, text, CSV, PDF or office document (docx, xlsx, odt, ods) is a resource:
 
 ```
 opencloud:///spaces/<space id>/<path>
@@ -188,8 +198,8 @@ the folder up to the typed path's last `/`.
   For one space alone, `list_documents` gives the same entries.
 - A resource has `name` (its path), `title` (a markdown document's first heading, else the file
   name), `mimeType`, `size` and `annotations.lastModified` (RFC 3339).
-- `resources/read` gives one text content as `read_file` does; a PDF reads as `text/plain`. A
-  document that is not there, or that the user does not see, answers `-32002`.
+- `resources/read` gives one text content as `read_file` does; a PDF or an office document reads as
+  `text/plain`. A document that is not there, or that the user does not see, answers `-32002`.
 - Changes are told on `subscriptions/listen` (2026-07-28): `notifications/resources/list_changed`
   when a space's root etag moved, and `notifications/resources/updated` for a subscribed document
   whose etag or modification time moved. While a listen is open, the server compares the root

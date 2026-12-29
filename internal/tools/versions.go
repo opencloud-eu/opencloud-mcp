@@ -116,7 +116,7 @@ func (t *tools) readVersion(ctx context.Context, req *mcp.CallToolRequest, in ve
 
 	body, err := document.Text(p, b)
 	if errors.Is(err, document.ErrNotText) {
-		return nil, versionRead{}, fmt.Errorf("%s is not a text file or PDF", p)
+		return nil, versionRead{}, fmt.Errorf("%s is not a text file, PDF or office document", p)
 	} else if err != nil {
 		return nil, versionRead{}, fmt.Errorf("the version of %s cannot be read as text: %w", p, err)
 	}
