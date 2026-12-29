@@ -39,7 +39,7 @@ const icons = [
 ];
 
 // what the server reads as text, the types of its documents in resources.go
-const readable = (p) => /\.(md|markdown|txt|csv|pdf)$/i.test(p);
+const readable = (p) => /\.(md|markdown|txt|csv|pdf|docx|xlsx|odt|ods)$/i.test(p);
 
 // a row's menu in its space, an id and a name: an action whose click opens nothing is left out
 export const actions = (e, space, nav) => [
