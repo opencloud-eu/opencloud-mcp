@@ -156,7 +156,7 @@ Open http://localhost and sign in as `alice@example.com` / `demo`. The rest is i
 | Protocol     | MCP 2026-07-28 (stateless, `server/discover`, `subscriptions/listen`) and the older revisions as far as the [go-sdk](https://github.com/modelcontextprotocol/go-sdk) serves them |
 | Modes        | stdio, HTTP as one user, HTTP with sign-in per request; see [Modes](#modes) |
 | Sign-in      | app token (basic auth) or MCP authorization with OpenID Connect and token exchange (RFC 8693) |
-| Tools        | 57 in 10 toolsets, limited with `--toolsets`, read only with `--read-only`  |
+| Tools        | 58 in 10 toolsets, limited with `--toolsets`, read only with `--read-only`  |
 | APIs         | LibreGraph, WebDAV, OCS and the app provider                                |
 | Resources    | documents as `opencloud:///spaces/<space id>/<path>`, with change notices   |
 | Left out     | admin and education routes, credentials, locks, binary uploads; see [why](docs/tools.md#left-out) |

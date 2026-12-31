@@ -21,6 +21,8 @@ var (
 	ErrDenied = errors.New("not permitted")
 	// ErrExists is a path that is taken where nothing is to be overwritten.
 	ErrExists = errors.New("already there")
+	// ErrChanged is a file someone changed between its read and its write.
+	ErrChanged = errors.New("changed meanwhile")
 	// ErrNoPreview is a file OpenCloud renders no preview of.
 	ErrNoPreview = errors.New("no preview")
 	// ErrOutsideSpace is a path that leads out of the space.

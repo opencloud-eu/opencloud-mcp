@@ -257,7 +257,7 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("preview") == "1" {
 				c.preview(w, r, s, p)
 			} else {
-				s.dav.ServeHTTP(w, r)
+				c.content(w, r, s, p)
 			}
 		case methodCopy:
 			// golang.org/x/net/webdav copies within its own prefix only
@@ -270,6 +270,12 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.trash(r, s, p)
 			c.change(w, r, s, p)
 		case http.MethodPut:
+			if c.outdated(r, s, p) {
+				w.WriteHeader(http.StatusPreconditionFailed)
+
+				return
+			}
+
 			c.keep(r, s, p)
 
 			c.mu.Lock()
@@ -287,6 +293,43 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// content serves the file p with its etag; golang.org/x/net/webdav would make one of its own.
+func (c *Cloud) content(w http.ResponseWriter, r *http.Request, s *space, p string) {
+	f, err := s.fs.OpenFile(r.Context(), p, os.O_RDONLY, 0)
+	if err != nil {
+		s.dav.ServeHTTP(w, r)
+
+		return
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil || info.IsDir() || r.Method == http.MethodOptions {
+		s.dav.ServeHTTP(w, r)
+
+		return
+	}
+
+	w.Header().Set("ETag", c.tag(s, p))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+// outdated is a write meant for another state of p than it has; OpenCloud answers 412 for another
+// etag and for a file that is not there.
+func (c *Cloud) outdated(r *http.Request, s *space, p string) bool {
+	match := r.Header.Get("If-Match")
+
+	return match != "" && (match != c.tag(s, p) || !statOK(r.Context(), s.fs, p))
+}
+
+// tag is the etag of p as a header carries it.
+func (c *Cloud) tag(s *space, p string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return strconv.Quote(strconv.FormatInt(s.etag(p), 10))
 }
 
 // change lets the space's WebDAV change p, moving the etags of p and of a destination; a

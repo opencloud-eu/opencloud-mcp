@@ -35,15 +35,24 @@ const (
 
 // Text is the text of a file: text as written, the text layer of a PDF.
 func Text(name string, data []byte) (string, error) {
-	if strings.EqualFold(path.Ext(name), ".pdf") || bytes.HasPrefix(data, []byte("%PDF-")) {
+	if isPDF(name, data) {
 		return pdfText(data)
 	}
 
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+	return Written(name, data)
+}
+
+// Written is the text of a file that is text itself, which a PDF is not.
+func Written(name string, data []byte) (string, error) {
+	if isPDF(name, data) || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", ErrNotText
 	}
 
 	return string(data), nil
+}
+
+func isPDF(name string, data []byte) bool {
+	return strings.EqualFold(path.Ext(name), ".pdf") || bytes.HasPrefix(data, []byte("%PDF-"))
 }
 
 // pdfText reads a PDF's text layer page by page; the reader panics on some broken files, which
