@@ -28,6 +28,11 @@ func headingsOf(text string) []heading {
 		at     int
 	)
 
+	// a byte order mark before the first heading would hide it
+	if rest, ok := strings.CutPrefix(text, "\ufeff"); ok {
+		text, at = rest, len(text)-len(rest)
+	}
+
 	for line := range strings.SplitAfterSeq(text, "\n") {
 		bare := strings.TrimRight(line, "\r\n")
 

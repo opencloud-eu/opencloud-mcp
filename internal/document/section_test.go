@@ -29,6 +29,18 @@ func TestASectionOpensByItsHeading(t *testing.T) {
 	}
 }
 
+func TestAByteOrderMarkHidesNoHeading(t *testing.T) {
+	const marked = "\ufeff# Notes\n\nRestart first.\n\n# Later\n"
+
+	if got := Title(marked); got != "Notes" {
+		t.Errorf("title %q", got)
+	}
+
+	if got, ok := Section(marked, "Notes"); !ok || got != "# Notes\n\nRestart first." {
+		t.Errorf("section %q %v", got, ok)
+	}
+}
+
 func TestTheOutlineSkipsFencedBlocks(t *testing.T) {
 	want := []string{"# Updating the gateway", "## Before you start", "## Upload the image", "### From the console", "### From the shell", "## Afterwards"}
 	if got := Outline(guide); !slices.Equal(got, want) {
