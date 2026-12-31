@@ -465,6 +465,31 @@ func TestTheETagsMoveWithAWriteUpToTheRootOfItsSpaceOnly(t *testing.T) {
 	}
 }
 
+func TestAnEditNeverOverwritesAnothersChange(t *testing.T) {
+	fake, url := cloud(t)
+	c := client(t, url, token)
+	docs := Space{ID: driveID, Name: "Docs"}
+
+	if err := c.Edit(t.Context(), docs, "restore.md", func(b []byte) ([]byte, error) { return append(b, " Then wait."...), nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if b, err := c.Read(t.Context(), docs, "restore.md"); err != nil || string(b) != "# Restore\n\nRun lark restore --snapshot ID. Then wait." {
+		t.Errorf("edited %q %v", b, err)
+	}
+
+	err := c.Edit(t.Context(), docs, "restore.md", func([]byte) ([]byte, error) {
+		return []byte("mine"), fake.Put(driveID, "/restore.md", "theirs")
+	})
+	if !errors.Is(err, ErrChanged) {
+		t.Errorf("an edit over another's change: %v", err)
+	}
+
+	if b, err := c.Read(t.Context(), docs, "restore.md"); err != nil || string(b) != "theirs" {
+		t.Errorf("after the refused edit %q %v", b, err)
+	}
+}
+
 func TestTheHeadOfAFileIsRead(t *testing.T) {
 	_, url := cloud(t)
 	c := client(t, url, token)

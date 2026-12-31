@@ -131,7 +131,7 @@ var kinds = map[string]string{
 	"disable_space": "changes", "restore_space": "adds", "delete_space": "changes",
 	"list_space_members": "reads", "add_space_member": "adds", "update_space_member": "changes", "remove_space_member": "changes",
 
-	"list_folder": "reads", "read_file": "reads", "read_section": "reads", "write_file": "changes", "get_item": "reads",
+	"list_folder": "reads", "read_file": "reads", "read_section": "reads", "write_file": "changes", "edit_file": "changes", "get_item": "reads",
 	"create_folder": "adds", "move_item": "changes", "copy_item": "changes", "delete_item": "changes",
 	"add_favorite": "adds", "remove_favorite": "changes", "preview_image": "reads",
 
@@ -1086,6 +1086,85 @@ func TestTheErrorsAreSaid(t *testing.T) {
 	}
 }
 
+func TestAnEditReplacesOnePieceAndLeavesTheRest(t *testing.T) {
+	cs, fake := connect(t)
+
+	for _, c := range []struct{ name, before, from, to, after string }{
+		{"the ends of the file", "\n  a: |+\n    one\n\n\n", "one", "two", "\n  a: |+\n    two\n\n\n"},
+		{"lines removed", "a\nb\nc\n", "b\n", "", "a\nc\n"},
+		{"CRLF line ends", "a\r\nb\r\nc\r\n", "a\nb", "a\nnew\nb", "a\r\nnew\r\nb\r\nc\r\n"},
+		{"mixed line ends", "a\r\nb\nc", "b\nc", "b\nd", "a\r\nb\nd"},
+	} {
+		if err := fake.Put("storage$docs", "/conf.yaml", c.before); err != nil {
+			t.Fatal(err)
+		}
+
+		if out, isErr := call(t, cs, "edit_file", map[string]any{"space": "Docs", "path": "/conf.yaml", "oldText": c.from, "newText": c.to}); isErr ||
+			out != "Edited conf.yaml in Docs." {
+			t.Errorf("%s: %q", c.name, out)
+		}
+
+		if out, _ := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "conf.yaml"}); out != c.after {
+			t.Errorf("%s: %q, want %q", c.name, out, c.after)
+		}
+	}
+}
+
+func TestAnEditOfNoOnePieceIsRefused(t *testing.T) {
+	cs, fake := connect(t)
+
+	for p, text := range map[string]string{"/twice.txt": "aaa", "/fake.pdf": "%PDF-1.4 one"} {
+		if err := fake.Put("storage$docs", p, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range []struct{ path, from, to, want string }{
+		{"twice.txt", "b", "c", "twice.txt does not contain the text to replace"},
+		{"twice.txt", "aa", "c", "twice.txt contains the text to replace more than once"},
+		{"twice.txt", "", "c", "no text to replace is given"},
+		{"twice.txt", "aaa", "aaa", "the new text is the old one"},
+		{"fake.pdf", "one", "two", "fake.pdf is not a text file"},
+		{"guides/diagram.png", "PNG", "GIF", "guides/diagram.png is not a text file"},
+		{"nope.md", "a", "b", `"nope.md" is not in the space Docs`},
+	} {
+		if out, isErr := call(t, cs, "edit_file", map[string]any{"space": "Docs", "path": c.path, "oldText": c.from, "newText": c.to}); !isErr || !strings.Contains(out, c.want) {
+			t.Errorf("%s %q: %q", c.path, c.from, out)
+		}
+	}
+
+	if out, _ := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "twice.txt"}); out != "aaa" {
+		t.Errorf("a refused edit left %q", out)
+	}
+}
+
+func TestALongFileIsReadOnByItsOffset(t *testing.T) {
+	cs, fake := connect(t)
+	long := strings.Repeat("ä", maxText) + strings.Repeat("ö", maxText) + "end\n\n"
+
+	if err := fake.Put("storage$docs", "/long.txt", long); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(offset int) (string, bool) {
+		return call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "long.txt", "offset": offset})
+	}
+
+	if out, isErr := read(maxText); isErr || out != strings.Repeat("ö", maxText)+"\n\n(Cut here at 200000 of 200005 characters; read on with offset 200000.)" {
+		t.Errorf("the middle ends %q", out[max(0, len(out)-100):])
+	}
+
+	if out, isErr := read(2 * maxText); isErr || out != "end\n\n" {
+		t.Errorf("the end %q", out)
+	}
+
+	for _, offset := range []int{-1, len([]rune(long))} {
+		if out, isErr := read(offset); !isErr || !strings.Contains(out, "long.txt has 200005 characters") {
+			t.Errorf("offset %d: %q", offset, out[:min(len(out), 100)])
+		}
+	}
+}
+
 func TestALongDocumentIsCutWithItsOutline(t *testing.T) {
 	cs, _ := connect(t)
 	long := "# Big\n\n" + strings.Repeat("word ", maxText/5) + "\n\n## Tail\n\nThe end."
@@ -1095,7 +1174,7 @@ func TestALongDocumentIsCutWithItsOutline(t *testing.T) {
 	}
 
 	out, isErr := call(t, cs, "read_file", map[string]any{"space": "Docs", "path": "big.md"})
-	if want := "(Cut here: the first 100000 of " + strconv.Itoa(len(long)) + " characters.)\nIts outline: # Big; ## Tail"; isErr || !strings.HasSuffix(out, want) {
+	if want := "(Cut here at 100000 of " + strconv.Itoa(len(long)) + " characters; read on with offset 100000.)\nIts outline: # Big; ## Tail"; isErr || !strings.HasSuffix(out, want) {
 		t.Errorf("read ends %q", out[max(0, len(out)-120):])
 	}
 

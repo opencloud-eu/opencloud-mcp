@@ -27,7 +27,7 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read a file of a space as text: markdown, plain text, CSV and other text as written, a PDF by its text layer. " +
-			"A document past 100000 characters is cut, a markdown one with its outline for read_section.",
+			"A document past 100000 characters is cut, a markdown one with its outline for read_section; offset reads on.",
 		Annotations: readOnly("Read a file"),
 	}, t.readFile)
 
@@ -45,6 +45,14 @@ func (t *tools) fileTools(s *mcp.Server) {
 		Description: "Write a text file into a space, creating its folders. Replaces a file of that path.",
 		Annotations: idempotent(changes("Write a file")),
 	}, t.writeFile)
+
+	add(t, s, &mcp.Tool{
+		Name:  "edit_file",
+		Title: "Edit a file",
+		Description: "Replace one piece of text in a text file and leave the rest of it as it is, better than write_file for a change " +
+			"in a file that is there. Refused when the piece is not in the file exactly once, or when someone changed the file in the meantime.",
+		Annotations: changes("Edit a file"),
+	}, t.editFile)
 
 	add(t, s, &mcp.Tool{
 		Name:  "get_item",
@@ -129,6 +137,12 @@ type (
 		Path  string `json:"path" jsonschema:"the file's path in the space, like guides/restore.md"`
 	}
 
+	stretch struct {
+		Space  string `json:"space" jsonschema:"the space, by its name or id as list_spaces gives it"`
+		Path   string `json:"path" jsonschema:"the file's path in the space, like guides/restore.md"`
+		Offset int    `json:"offset,omitempty" jsonschema:"how many characters to skip, as a cut read names it; the file from its start when left out"`
+	}
+
 	opening struct {
 		Space   string `json:"space" jsonschema:"the space, by its name or id as list_spaces gives it"`
 		Path    string `json:"path" jsonschema:"the document's path in the space, like guides/restore.md"`
@@ -139,6 +153,13 @@ type (
 		Space   string `json:"space" jsonschema:"the space, by its name or id as list_spaces gives it"`
 		Path    string `json:"path" jsonschema:"where the file goes in the space, like notes/case-123.md"`
 		Content string `json:"content" jsonschema:"the file's text"`
+	}
+
+	revision struct {
+		Space   string `json:"space" jsonschema:"the space, by its name or id as list_spaces gives it"`
+		Path    string `json:"path" jsonschema:"the file's path in the space, like guides/restore.md"`
+		OldText string `json:"oldText" jsonschema:"the text to replace, exactly as read_file gives it, with enough around it to be in the file only once"`
+		NewText string `json:"newText" jsonschema:"the text to put in its place; empty to remove it"`
 	}
 
 	item struct {
@@ -207,24 +228,50 @@ func (t *tools) listFolder(ctx context.Context, req *mcp.CallToolRequest, in fol
 	return text(b.String()), listing{Entries: entries}, nil
 }
 
-func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in file) (*mcp.CallToolResult, any, error) {
+func (t *tools) readFile(ctx context.Context, req *mcp.CallToolRequest, in stretch) (*mcp.CallToolResult, any, error) {
 	body, err := t.read(ctx, req, in.Space, in.Path)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return text(asRead(body)), nil, nil
+	r := []rune(body)
+	if in.Offset < 0 || in.Offset > 0 && in.Offset >= len(r) {
+		return nil, nil, fmt.Errorf("%s has %d characters, there is nothing to read at offset %d", in.Path, len(r), in.Offset)
+	}
+
+	end := min(in.Offset+maxText, len(r))
+	out := string(r[in.Offset:end])
+
+	if end < len(r) {
+		out += fmt.Sprintf("\n\n(Cut here at %d of %d characters; read on with offset %d.)", end, len(r), end)
+
+		if in.Offset == 0 {
+			out += outlined(body)
+		}
+	}
+
+	return text(out), nil, nil
 }
 
 // asRead is a document's text as a read gives it: cut past maxText, a cut markdown document
 // with its outline.
 func asRead(body string) string {
 	cut := clip(body)
-	if outline := document.Outline(body); cut != body && len(outline) > 0 {
-		cut += "\nIts outline: " + strings.Join(outline, "; ")
+	if cut != body {
+		cut += outlined(body)
 	}
 
 	return cut
+}
+
+// outlined is the line that names the headings of a document that was cut, if it has any.
+func outlined(body string) string {
+	outline := document.Outline(body)
+	if len(outline) == 0 {
+		return ""
+	}
+
+	return "\nIts outline: " + strings.Join(outline, "; ")
 }
 
 func (t *tools) readSection(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
@@ -267,6 +314,52 @@ func (t *tools) writeFile(ctx context.Context, req *mcp.CallToolRequest, in note
 	}
 
 	return text(fmt.Sprintf("Wrote %s in %s (%d bytes).", p, sp.Name, len(in.Content))), nil, nil
+}
+
+func (t *tools) editFile(ctx context.Context, req *mcp.CallToolRequest, in revision) (*mcp.CallToolResult, any, error) {
+	c, sp, p, err := t.at(ctx, req, in.Space, in.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := c.Edit(ctx, sp, p, func(b []byte) ([]byte, error) {
+		body, err := document.Written(p, b)
+		if err != nil {
+			return nil, fmt.Errorf("%s is not a text file", p)
+		}
+
+		body, err = replace(p, body, in.OldText, in.NewText)
+
+		return []byte(body), err
+	}); err != nil {
+		return nil, nil, err
+	}
+
+	return text(fmt.Sprintf("Edited %s in %s.", p, sp.Name)), nil, nil
+}
+
+// replace is the body of the file p with to in place of from, which has to be in it once.
+func replace(p, body, from, to string) (string, error) {
+	// a model writes \n also for a file whose every line ends in CRLF
+	if n := strings.Count(body, "\n"); n > 0 && n == strings.Count(body, "\r\n") {
+		crlf := strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n")
+		from, to = crlf.Replace(from), crlf.Replace(to)
+	}
+
+	at := strings.Index(body, from)
+
+	switch {
+	case from == "":
+		return "", errors.New("no text to replace is given")
+	case from == to:
+		return "", errors.New("the new text is the old one")
+	case at < 0:
+		return "", fmt.Errorf("%s does not contain the text to replace; read it again and take the text exactly as it is there", p)
+	case at != strings.LastIndex(body, from):
+		return "", fmt.Errorf("%s contains the text to replace more than once; give more of the text around it", p)
+	}
+
+	return body[:at] + to + body[at+len(from):], nil
 }
 
 func (t *tools) addFavorite(ctx context.Context, req *mcp.CallToolRequest, in item) (*mcp.CallToolResult, any, error) {

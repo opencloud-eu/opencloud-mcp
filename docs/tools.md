@@ -21,8 +21,8 @@ versions and previews.
 
 The errors say what went wrong in a sentence a model can pass on: the token was refused, there is
 no such space, the file is not in the space, the path leads outside the space (`../` is refused,
-never folded back in), the path is taken and nothing is to be overwritten, or the user may not do
-it there, like a viewer writing.
+never folded back in), the path is taken and nothing is to be overwritten, someone changed the file
+in the meantime, or the user may not do it there, like a viewer writing.
 
 ## Spaces
 
@@ -45,9 +45,10 @@ it there, like a viewer writing.
 | Tool              | Kind    | API    | What it does                                                                                         |
 | ----------------- | ------- | ------ | ---------------------------------------------------------------------------------------------------- |
 | `list_folder`     | reads   | Graph  | the files and folders in a folder of a space, with their sizes                                       |
-| `read_file`       | reads   | WebDAV | a file as text: markdown, text, CSV as written, a PDF by its text layer                              |
+| `read_file`       | reads   | WebDAV | a file as text: markdown, text, CSV as written, a PDF by its text layer; 100000 characters at a time |
 | `read_section`    | reads   | WebDAV | one section of a markdown document by its heading                                                    |
 | `write_file`      | changes | WebDAV | creates a text file with its folders, or replaces one                                                |
+| `edit_file`       | changes | WebDAV | replaces one piece of text in a text file, the rest stays as it is; see [Editing](#editing)          |
 | `get_item`        | reads   | Graph  | a file or folder by path or id, with permissions, tags, favorite, shares, photo details and its link |
 | `create_folder`   | adds    | WebDAV | a folder with the folders above it                                                                   |
 | `move_item`       | changes | WebDAV | moves or renames within its space; across spaces copy, then delete                                   |
@@ -57,6 +58,17 @@ it there, like a viewer writing.
 | `remove_favorite` | changes | Graph  | unmarks a favorite                                                                                   |
 | `list_favorites`  | reads   | Graph  | the user's favorites, in one space or all                                                            |
 | `preview_image`   | reads   | WebDAV | an image or a document as a picture that fits a box, 512 pixels by default                           |
+
+### Editing
+
+`edit_file` takes `oldText` and `newText` and replaces the one with the other on the server, so a model
+does not write the whole file again. The old text has to be in the file exactly once. In a file
+whose every line ends in CRLF, the line ends of both texts become CRLF.
+
+The write carries the etag of the read (`If-Match`): when someone changes the file in between,
+OpenCloud refuses it and the file stays as they left it. `write_file` makes no such check.
+
+`read_file` cuts a file past 100000 characters and names the `offset` that reads on from there.
 
 ## Documents and search
 

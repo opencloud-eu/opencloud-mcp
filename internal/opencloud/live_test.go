@@ -591,6 +591,74 @@ func TestLiveTheFileOperations(t *testing.T) {
 	}
 }
 
+func TestLiveAnEditNeverOverwritesAnothersChange(t *testing.T) {
+	c, cloud, _ := live(t)
+
+	spaces, err := c.Spaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	i := slices.IndexFunc(spaces, func(s Space) bool { return s.Type == "personal" })
+	if i < 0 {
+		t.Fatalf("no personal space among %+v", spaces)
+	}
+
+	personal := spaces[i]
+	p := fmt.Sprintf("opencloud-mcp-edit-%d.yaml", time.Now().UnixNano())
+
+	if err := c.Write(t.Context(), personal, p, []byte("a: |+\n  one\n\n\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := c.dav(personal).Remove("/" + p); err != nil {
+			t.Errorf("removing %s: %v", p, err)
+		}
+	})
+
+	if err := c.Edit(t.Context(), personal, p, func(b []byte) ([]byte, error) { return bytes.Replace(b, []byte("one"), []byte("two"), 1), nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if b, err := c.Read(t.Context(), personal, p); err != nil || string(b) != "a: |+\n  two\n\n\n" {
+		t.Errorf("edited %q %v", b, err)
+	}
+
+	err = c.Edit(t.Context(), personal, p, func([]byte) ([]byte, error) {
+		return []byte("mine"), c.Write(t.Context(), personal, p, []byte("theirs"))
+	})
+	if !errors.Is(err, ErrChanged) {
+		t.Errorf("an edit over another's change: %v", err)
+	}
+
+	if b, err := c.Read(t.Context(), personal, p); err != nil || string(b) != "theirs" {
+		t.Errorf("after the refused edit %q %v", b, err)
+	}
+
+	// bob only views the seed's Handbook
+	bob := peer(t, cloud)
+
+	handbook, err := bob.Space(t.Context(), "Handbook")
+	if err != nil {
+		t.Skip("needs: the project space Handbook of the compose seed")
+	}
+
+	guides, err := bob.List(t.Context(), handbook, "guides")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	i = slices.IndexFunc(guides, func(e Entry) bool { return !e.Folder })
+	if i < 0 {
+		t.Fatalf("no file among %+v", guides)
+	}
+
+	if err := bob.Edit(t.Context(), handbook, guides[i].Path, func(b []byte) ([]byte, error) { return b, nil }); !errors.Is(err, ErrDenied) {
+		t.Errorf("an edit as a viewer: %v", err)
+	}
+}
+
 func TestLiveTheTrashAndTheVersions(t *testing.T) {
 	c, _, _ := live(t)
 

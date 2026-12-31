@@ -4,6 +4,7 @@
 package opencloud
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -264,6 +265,70 @@ func (c *Client) Write(_ context.Context, sp Space, p string, data []byte) error
 	}
 
 	return nil
+}
+
+// Edit makes the file p of the space what change makes of its content, by WebDAV GET and a PUT
+// that OpenCloud refuses once the file is another than the one read.
+func (c *Client) Edit(ctx context.Context, sp Space, p string, change func([]byte) ([]byte, error)) error {
+	p, err := filePath(p)
+	if err != nil {
+		return err
+	}
+
+	at := c.spaceURL(sp) + "/" + escapePath(p)
+
+	// a proxy that compresses the answer weakens its etag, which then matches nothing
+	got, err := c.davDo(ctx, http.MethodGet, at, map[string]string{"Accept-Encoding": "identity"})
+	if err != nil {
+		return err
+	}
+	defer got.Body.Close()
+
+	switch got.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return fail(ErrNotFound, "%q is not in the space %s", p, sp.Name)
+	default:
+		return fmt.Errorf("reading %s: %s", p, refusal(got.Body))
+	}
+
+	b, err := io.ReadAll(io.LimitReader(got.Body, MaxRead+1))
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", p, err)
+	}
+
+	if len(b) > MaxRead {
+		return fail(ErrTooLarge, "%s is larger than the %d MiB a read takes", p, MaxRead>>20)
+	}
+
+	etag := got.Header.Get("ETag")
+	if etag == "" {
+		return fmt.Errorf("OpenCloud names no etag of %s, so an edit could overwrite another's change", p)
+	}
+
+	if b, err = change(b); err != nil {
+		return err
+	}
+
+	put, err := c.davSend(ctx, http.MethodPut, at, bytes.NewReader(b), map[string]string{"If-Match": etag})
+	if err != nil {
+		return err
+	}
+	defer put.Body.Close()
+
+	switch put.StatusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
+		return nil
+	case http.StatusPreconditionFailed:
+		return fail(ErrChanged, "someone changed %s in the space %s in the meantime; read it again", p, sp.Name)
+	case http.StatusForbidden:
+		return fail(ErrDenied, "%s may not edit %s in the space %s: %s", c.who, p, sp.Name, refusal(put.Body))
+	// OpenCloud gives no reason with a 423
+	case http.StatusLocked:
+		return fmt.Errorf("%s in the space %s is locked, an app may have it open; try again later", p, sp.Name)
+	}
+
+	return fmt.Errorf("OpenCloud refused to edit %s: %s", p, refusal(put.Body))
 }
 
 // dav is a WebDAV client of the space; the transport signs every request in.
