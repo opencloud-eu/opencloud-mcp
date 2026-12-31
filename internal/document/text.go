@@ -39,12 +39,11 @@ func Text(name string, data []byte) (string, error) {
 		return pdfText(data)
 	}
 
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", ErrNotText
 	}
 
-	return strings.TrimSpace(string(data)), nil
+	return string(data), nil
 }
 
 // pdfText reads a PDF's text layer page by page; the reader panics on some broken files, which

@@ -84,8 +84,14 @@ func TestAPDFDeclaringEndlessPagesEndsQuickly(t *testing.T) {
 }
 
 func TestTextIsReadAsWrittenAndAnythingElseRefused(t *testing.T) {
-	if text, err := Text("notes.md", []byte("\xef\xbb\xbf# Notes\n\nRestart first.\n")); err != nil || text != "# Notes\n\nRestart first." {
-		t.Errorf("markdown %q, err %v", text, err)
+	for name, want := range map[string]string{
+		"notes.md":    "\ufeff# Notes\n\nRestart first.\n",
+		"values.yaml": "\n  script: |+\n    restart\n\n\n",
+		"dos.txt":     "\tone\r\ntwo \r\n",
+	} {
+		if text, err := Text(name, []byte(want)); err != nil || text != want {
+			t.Errorf("%s: %q, err %v", name, text, err)
+		}
 	}
 
 	if _, err := Text("tool.bin", []byte{0x00, 0x01, 0xff}); !errors.Is(err, ErrNotText) {
